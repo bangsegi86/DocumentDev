@@ -1,15 +1,44 @@
 import type { Editor } from '@tiptap/react'
 import type { DocFile } from '@shared/types'
-import { FILE_EXTENSION } from '@shared/constants'
 import { useDocumentStore } from './documentStore'
 import { exportHtml } from '../export/exportHtml'
-import { exportDocx } from '../export/exportDocx'
+import { askChoice, showAlert } from '../ui/dialogs'
 import { ko } from '../i18n/ko'
 import { en } from '../i18n/en'
 
-/** The UI dictionary for the current language (for confirm/alert text). */
-export function dict(): typeof ko {
-  return useDocumentStore.getState().lang === 'ko' ? ko : (en as unknown as typeof ko)
+type Dict = Record<keyof typeof ko, string>
+
+/** The UI dictionary for the current language (outside React components). */
+export function dict(): Dict {
+  return useDocumentStore.getState().lang === 'ko' ? ko : en
+}
+
+/** What a file-system error code means for the person reading it. */
+function reason(code: string | undefined): string {
+  const d = dict()
+  switch (code) {
+    case 'ENOSPC':
+      return d.errNoSpace
+    case 'EACCES':
+    case 'EPERM':
+    case 'EROFS':
+      return d.errNoPermission
+    case 'EBUSY':
+      return d.errBusy
+    case 'ENOENT':
+      return d.errNotFound
+    default:
+      return d.errUnknown + (code ? ` (${code})` : '')
+  }
+}
+
+export function alertFailure(title: string, code: string | undefined, hint = ''): Promise<void> {
+  return showAlert({ title, message: [reason(code), hint].filter(Boolean).join('\n'), ok: dict().ok })
+}
+
+function alertException(title: string, e: unknown): Promise<void> {
+  window.api.logError(e instanceof Error ? (e.stack ?? e.message) : String(e))
+  return showAlert({ title, message: dict().errUnknown, ok: dict().ok })
 }
 
 /**
@@ -17,63 +46,52 @@ export function dict(): typeof ko {
  * was opened/saved, ask before overwriting. @returns true if written.
  */
 export async function writeDocumentFile(path: string, html: string): Promise<boolean> {
+  const d = dict()
   let res = await window.api.saveFile(path, html)
   if (res.conflict) {
-    if (!window.confirm(dict().fileChangedOnDisk)) return false
+    const choice = await askChoice({
+      title: d.fileChangedTitle,
+      message: d.fileChangedOnDisk,
+      buttons: [
+        { value: 'cancel', label: d.cancel },
+        { value: 'overwrite', label: d.overwrite, kind: 'danger' }
+      ]
+    })
+    if (choice !== 'overwrite') return false
     res = await window.api.saveFile(path, html, true)
   }
-  if (res.error) window.alert(`${dict().saveFailed}\n(${res.error})`)
+  if (res.error) await alertFailure(d.saveFailed, res.error, d.saveFailedHint)
   return !res.canceled
 }
 
-function currentDocFile(editor: Editor): DocFile {
+export function currentDocFile(editor: Editor): DocFile {
   const { title, lang, theme } = useDocumentStore.getState()
   return { version: 1, title, lang, theme, tiptapDoc: editor.getJSON() }
 }
 
-function safeBaseName(): string {
-  const { title } = useDocumentStore.getState()
-  return (title || 'document').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'document'
+/** A file name (without extension) from the document title that is valid on
+ *  Windows, macOS and Linux. */
+export function safeBaseName(title: string): string {
+  const cleaned = title
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_')
+    .trim()
+    .slice(0, 120)
+    .replace(/[. ]+$/, '')
+  if (!cleaned) return dict().untitled
+  return /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i.test(cleaned) ? `_${cleaned}` : cleaned
 }
 
-function suggestedFileName(): string {
-  return `${safeBaseName()}.${FILE_EXTENSION}`
-}
-
-/** @returns true if the document was written, false if the user cancelled. */
-export async function saveDocument(editor: Editor): Promise<boolean> {
-  const { filePath } = useDocumentStore.getState()
-  const html = exportHtml(currentDocFile(editor))
-  if (!filePath) {
-    return saveDocumentAs(editor)
-  }
-  if (await writeDocumentFile(filePath, html)) {
-    useDocumentStore.getState().markClean()
-    return true
-  }
-  return false
-}
-
-/** @returns true if the document was written, false if the user cancelled. */
-export async function saveDocumentAs(editor: Editor): Promise<boolean> {
-  const html = exportHtml(currentDocFile(editor))
-  const res = await window.api.saveFileAs(suggestedFileName(), html)
-  if (!res.canceled && res.path) {
-    useDocumentStore.getState().setFilePath(res.path)
-    useDocumentStore.getState().markClean()
-    return true
-  }
-  return false
-}
+const liveName = (): string => safeBaseName(useDocumentStore.getState().title)
 
 /** Save the document as an A4 PDF (same look as the exported page, laid out
  *  for paper by the document's print styles). */
 export async function exportPdfDocument(editor: Editor): Promise<void> {
   try {
-    const html = exportHtml(currentDocFile(editor))
-    await window.api.exportPdf(`${safeBaseName()}.pdf`, html, useDocumentStore.getState().lang)
+    const res = await window.api.exportPdf(`${liveName()}.pdf`, exportHtml(currentDocFile(editor)), useDocumentStore.getState().lang)
+    if (res.error) await alertFailure(dict().exportFailed, res.error)
   } catch (e) {
-    window.alert(`${dict().exportFailed}\n${e instanceof Error ? e.message : String(e)}`)
+    await alertException(dict().exportFailed, e)
   }
 }
 
@@ -82,15 +100,17 @@ export async function printCurrentDocument(editor: Editor): Promise<void> {
   try {
     await window.api.print(exportHtml(currentDocFile(editor)))
   } catch (e) {
-    window.alert(`${dict().exportFailed}\n${e instanceof Error ? e.message : String(e)}`)
+    await alertException(dict().printFailed, e)
   }
 }
 
 export async function exportWordDocument(editor: Editor): Promise<void> {
   try {
-    const bytes = await exportDocx(currentDocFile(editor))
-    await window.api.saveWord(`${safeBaseName()}.docx`, bytes)
+    // Loaded on first use: the Word library is large and rarely needed.
+    const { exportDocx } = await import('../export/exportDocx')
+    const res = await window.api.saveWord(`${liveName()}.docx`, await exportDocx(currentDocFile(editor)))
+    if (res.error) await alertFailure(dict().exportFailed, res.error)
   } catch (e) {
-    window.alert(`${dict().exportFailed}\n${e instanceof Error ? e.message : String(e)}`)
+    await alertException(dict().exportFailed, e)
   }
 }

@@ -69,6 +69,28 @@ export function deriveToc(doc: JSONContent | null | undefined): TocItem[] {
   return items
 }
 
+/**
+ * The document with a unique id on every heading (same scheme as the editor),
+ * so contents links always have a target. Returns the same object if nothing
+ * needed changing.
+ */
+export function withHeadingIds(doc: JSONContent): JSONContent {
+  const seen = new Map<string, number>()
+  const visit = (node: JSONContent): JSONContent => {
+    if (node.type === 'heading') {
+      const base = slugify(collectText(node))
+      const count = seen.get(base) ?? 0
+      seen.set(base, count + 1)
+      const id = count === 0 ? base : `${base}-${count + 1}`
+      return node.attrs?.id === id ? node : { ...node, attrs: { ...node.attrs, id } }
+    }
+    if (!node.content) return node
+    const content = node.content.map(visit)
+    return content.some((c, i) => c !== node.content![i]) ? { ...node, content } : node
+  }
+  return visit(doc)
+}
+
 function collectText(node: JSONContent): string {
   if (node.type === 'text') return node.text ?? ''
   if (!node.content) return ''

@@ -230,6 +230,21 @@ export function ThemePanel({ onClose }: { onClose: () => void }): JSX.Element {
           {color('tableHeaderBackground')}
           {color('codeBlockBackground')}
         </section>
+
+        <section className="theme-section">
+          <h3>{t('themeReading')}</h3>
+          <label className="theme-row">
+            <span>{t('viewMode')}</span>
+            <select
+              value={theme.viewMode}
+              onChange={(e) => setTheme({ viewMode: e.target.value as ThemeSettings['viewMode'] })}
+            >
+              <option value="scroll">{t('viewModeScroll')}</option>
+              <option value="sections">{t('viewModeSections')}</option>
+            </select>
+          </label>
+          <p className="theme-hint">{t('viewModeHint')}</p>
+        </section>
       </div>
 
       <footer className="theme-panel-foot">

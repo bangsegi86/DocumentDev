@@ -6,6 +6,10 @@ import { buildMenu, setMenuLang } from './menu'
 import { documentArgs, onRecentChange } from './docFiles'
 import { openInApp, registerOpenQueue } from './openQueue'
 import { IPC, type Lang } from '../shared/types'
+import { logError } from './log'
+
+process.on('uncaughtException', (e) => logError('uncaughtException', e))
+process.on('unhandledRejection', (e) => logError('unhandledRejection', e))
 
 // One app instance: opening a document while the app is running ("Open with",
 // drag onto the shortcut) hands it to the running window as a new tab.

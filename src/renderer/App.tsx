@@ -13,8 +13,6 @@ import { TableContextMenu } from './editor/menus/TableContextMenu'
 import { ImageMenu } from './editor/menus/ImageMenu'
 import { FindReplaceBar } from './editor/menus/FindReplaceBar'
 import {
-  saveDocument,
-  saveDocumentAs,
   exportWordDocument,
   exportPdfDocument,
   printCurrentDocument
@@ -29,7 +27,8 @@ import {
   activateTab,
   autosaveRecovery,
   noteEdit,
-  dropRecovery,
+  saveTab,
+  cycleTab,
   anyTabDirty,
   saveAllTabs,
   maybeRestoreRecovery
@@ -37,6 +36,9 @@ import {
 import type { MenuAction } from '@shared/types'
 import { APP_NAME } from '@shared/constants'
 import { Icon, AppMark } from './ui/icons'
+import { DialogHost, isDialogOpen } from './ui/dialogs'
+import { ErrorBoundary } from './ui/ErrorBoundary'
+import { ShortcutsDialog } from './ui/ShortcutsDialog'
 import { downscaleDataUri, MAX_LOGO_WIDTH } from './lib/downscaleImage'
 
 /** File name shown in the app bar ("문서.html"), or null for a new document. */
@@ -291,6 +293,7 @@ function EditableTitle(): JSX.Element {
       className="doc-title-input"
       title={t('editTitleHint')}
       aria-label={t('documentTitle')}
+      placeholder={t('titlePlaceholder')}
       value={title}
       onChange={(e) => setTitle(e.target.value)}
       spellCheck={false}
@@ -428,6 +431,7 @@ function Workbench(): JSX.Element {
   // Apply the spellcheck toggle to the editable surface.
   useEffect(() => {
     if (editor) editor.view.dom.setAttribute('spellcheck', String(spellcheck))
+    window.api.setSpellcheck(spellcheck)
   }, [editor, spellcheck])
 
   const toc = useToc(editor)
@@ -436,11 +440,12 @@ function Workbench(): JSX.Element {
   const [showFind, setShowFind] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [themeOpen, setThemeOpen] = useState(false)
+  const [showShortcuts, setShowShortcuts] = useState(false)
 
   // Ctrl/Cmd+F opens Find & Replace.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'f' && !isDialogOpen()) {
         e.preventDefault()
         setShowFind(true)
       }
@@ -467,12 +472,14 @@ function Workbench(): JSX.Element {
     }
   }
 
-  // Save the active document and drop its crash-recovery snapshot on success.
-  const saveActive = async (): Promise<boolean> => {
-    if (!editor) return false
-    const saved = await saveDocument(editor)
-    if (saved) dropRecovery(useTabsStore.getState().activeId)
-    return saved
+  const saveActive = (as = false): void => {
+    if (editor) void saveTab(editor, useTabsStore.getState().activeId, as)
+  }
+
+  // Edit > Undo / Redo: act on the text field being typed in, else the editor.
+  const history = (command: 'undo' | 'redo'): void => {
+    if (document.activeElement instanceof HTMLInputElement) document.execCommand(command)
+    else editor?.commands[command]()
   }
 
   // Wire native menu actions (and keyboard accelerators) to the same handlers.
@@ -481,16 +488,27 @@ function Workbench(): JSX.Element {
     const handlers: Record<MenuAction, () => void> = {
       new: () => newTab(editor),
       open: () => void openTab(editor),
-      save: () => void saveActive(),
-      saveAs: () => void saveDocumentAs(editor),
+      save: () => saveActive(),
+      saveAs: () => saveActive(true),
       exportWord: () => void exportWordDocument(editor),
       exportPdf: () => void exportPdfDocument(editor),
       print: () => void printCurrentDocument(editor),
       find: () => setShowFind(true),
       toggleLang,
-      toggleSpellcheck: () => setSpellcheck((v) => !v)
+      toggleSpellcheck: () => setSpellcheck((v) => !v),
+      undo: () => history('undo'),
+      redo: () => history('redo'),
+      closeTab: () => void closeTab(editor, useTabsStore.getState().activeId),
+      nextTab: () => cycleTab(editor, 1),
+      prevTab: () => cycleTab(editor, -1),
+      shortcuts: () => setShowShortcuts(true)
     }
-    const off = window.api.onMenuAction((action) => handlers[action]?.())
+    const off = window.api.onMenuAction((action) => {
+      // The native menu still works while an in-app question is open; only
+      // let through what can't change the document under it.
+      if (isDialogOpen() && action !== 'toggleSpellcheck') return
+      handlers[action]?.()
+    })
     return off
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, lang])
@@ -552,14 +570,18 @@ function Workbench(): JSX.Element {
   useEffect(() => {
     const unsaved = dirty || anyTabDirty()
     window.api.setDirty(unsaved)
-    document.title = `${unsaved ? '• ' : ''}${docTitle || 'Untitled'} — ${APP_NAME}`
-  }, [dirty, docTitle, tabs, activeId])
+    document.title = `${unsaved ? '• ' : ''}${docTitle || t('untitled')} — ${APP_NAME}`
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dirty, docTitle, tabs, activeId, lang])
 
   // When closing with unsaved changes, the main process asks us to save first.
   useEffect(() => {
     if (!editor) return
     return window.api.onSaveForClose(() => {
-      void saveAllTabs(editor).then((saved) => window.api.saveForCloseResult(saved))
+      void saveAllTabs(editor).then(
+        (saved) => window.api.saveForCloseResult(saved),
+        () => window.api.saveForCloseResult(false)
+      )
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, activeId])
@@ -572,15 +594,15 @@ function Workbench(): JSX.Element {
         onNew={() => newTab(editor)}
         onOpen={() => void openTab(editor)}
         onOpenPath={(p) => void window.api.openRecent(p).then((res) => openTab(editor, res))}
-        onSave={() => void saveActive()}
-        onSaveAs={() => void saveDocumentAs(editor)}
+        onSave={() => saveActive()}
+        onSaveAs={() => saveActive(true)}
         onExportWord={() => void exportWordDocument(editor)}
         onExportPdf={() => void exportPdfDocument(editor)}
         onPrint={() => void printCurrentDocument(editor)}
       />
       <TabBar
         onSelect={(id) => activateTab(editor, id)}
-        onClose={(id) => closeTab(editor, id)}
+        onClose={(id) => void closeTab(editor, id)}
         onNew={() => newTab(editor)}
       />
       <Toolbar
@@ -589,6 +611,7 @@ function Workbench(): JSX.Element {
         onToggleTheme={() => setThemeOpen((v) => !v)}
         onFind={() => setShowFind(true)}
       />
+      {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
       <TableContextMenu editor={editor} />
       <ImageMenu editor={editor} />
       <div className={`app-body ${themeOpen ? 'theme-open' : ''}`}>
@@ -625,7 +648,10 @@ export default function App(): JSX.Element {
   const lang = useDocumentStore((s) => s.lang)
   return (
     <I18nProvider lang={lang}>
-      <Workbench />
+      <ErrorBoundary>
+        <Workbench />
+      </ErrorBoundary>
+      <DialogHost />
     </I18nProvider>
   )
 }

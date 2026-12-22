@@ -1,7 +1,12 @@
-import { Menu, BrowserWindow, app } from 'electron'
+import { Menu, BrowserWindow, app, dialog, shell } from 'electron'
+import { existsSync, mkdirSync } from 'fs'
+import { join } from 'path'
 import { IPC, type Lang, type MenuAction } from '../shared/types'
 import { getRecent, clearRecent } from './docFiles'
 import { openInApp } from './openQueue'
+import { currentLang, updateSettings } from './settings'
+import { logDir } from './log'
+import { APP_NAME } from '../shared/constants'
 
 type Labels = Record<string, string>
 
@@ -31,7 +36,17 @@ const STRINGS: Record<Lang, Labels> = {
     copy: '복사',
     paste: '붙여넣기',
     selectAll: '모두 선택',
-    find: '찾기…'
+    find: '찾기…',
+    closeTab: '탭 닫기',
+    nextTab: '다음 탭',
+    prevTab: '이전 탭',
+    help: '도움말',
+    shortcuts: '키보드 단축키',
+    logs: '오류 기록 폴더 열기',
+    licenses: '오픈소스 라이선스',
+    about: 'DocumentDev 정보',
+    version: '버전',
+    aboutDetail: '파일 하나로 공유하는 HTML 문서 편집기입니다.\n문서는 이 컴퓨터에만 저장되며 외부로 전송되지 않습니다.'
   },
   en: {
     file: 'File',
@@ -58,7 +73,17 @@ const STRINGS: Record<Lang, Labels> = {
     copy: 'Copy',
     paste: 'Paste',
     selectAll: 'Select All',
-    find: 'Find…'
+    find: 'Find…',
+    closeTab: 'Close Tab',
+    nextTab: 'Next Tab',
+    prevTab: 'Previous Tab',
+    help: 'Help',
+    shortcuts: 'Keyboard Shortcuts',
+    logs: 'Open Error Log Folder',
+    licenses: 'Open Source Licenses',
+    about: 'About DocumentDev',
+    version: 'Version',
+    aboutDetail: 'Editor for HTML documents you can share as a single file.\nDocuments stay on this computer and are never uploaded.'
   }
 }
 
@@ -71,17 +96,36 @@ function send(action: MenuAction): void {
   win?.webContents.send(IPC.menuAction, action)
 }
 
-let currentLang: Lang = 'ko'
-
-/** Switch the menu language (rebuilds the menu). */
+/** Switch (and remember) the UI language; rebuilds the menu. */
 export function setMenuLang(lang: Lang): void {
-  currentLang = lang
+  if (lang !== 'ko' && lang !== 'en') return
+  updateSettings({ lang })
   void buildMenu()
+}
+
+function showAbout(t: Labels): void {
+  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+  if (!win) return
+  void dialog.showMessageBox(win, {
+    type: 'info',
+    title: t.about,
+    message: `${APP_NAME} ${app.getVersion()}`,
+    detail: `${t.aboutDetail}\n\nElectron ${process.versions.electron} · Chromium ${process.versions.chrome}`,
+    buttons: ['OK'],
+    noLink: true
+  })
+}
+
+/** Third-party license texts, installed next to the app. */
+function noticesFile(): string {
+  return app.isPackaged
+    ? join(process.resourcesPath, 'THIRD-PARTY-NOTICES.txt')
+    : join(app.getAppPath(), 'build', 'THIRD-PARTY-NOTICES.txt')
 }
 
 /** (Re)build the application menu, including the current recent-documents list. */
 export async function buildMenu(): Promise<void> {
-  const t = STRINGS[currentLang]
+  const t = STRINGS[currentLang()]
   const isMac = process.platform === 'darwin'
   const recent = await getRecent()
   const recentItems: Electron.MenuItemConstructorOptions[] =
@@ -109,14 +153,24 @@ export async function buildMenu(): Promise<void> {
         { type: 'separator' },
         { label: t.print, accelerator: 'CmdOrCtrl+P', click: () => send('print') },
         { type: 'separator' },
-        isMac ? { role: 'close' } : { label: t.quit, role: 'quit' }
+        { label: t.closeTab, accelerator: 'CmdOrCtrl+W', click: () => send('closeTab') },
+        ...(isMac ? [] : [{ label: t.quit, role: 'quit' as const }])
       ]
     },
     {
       label: t.edit,
       submenu: [
-        { label: t.undo, role: 'undo' },
-        { label: t.redo, role: 'redo' },
+        // Windows/Linux: the shortcut itself is handled in the page (editor or
+        // text field); the menu item asks the page to do the same thing.
+        ...(isMac
+          ? [
+              { label: t.undo, role: 'undo' as const },
+              { label: t.redo, role: 'redo' as const }
+            ]
+          : [
+              { label: t.undo, accelerator: 'Ctrl+Z', registerAccelerator: false, click: () => send('undo') },
+              { label: t.redo, accelerator: 'Ctrl+Y', registerAccelerator: false, click: () => send('redo') }
+            ]),
         { type: 'separator' },
         { label: t.cut, role: 'cut' },
         { label: t.copy, role: 'copy' },
@@ -139,10 +193,35 @@ export async function buildMenu(): Promise<void> {
           }
         },
         { type: 'separator' },
-        { label: t.toggleLang, click: () => send('toggleLang') },
+        { label: t.nextTab, accelerator: 'Ctrl+Tab', click: () => send('nextTab') },
+        { label: t.prevTab, accelerator: 'Ctrl+Shift+Tab', click: () => send('prevTab') },
         { type: 'separator' },
-        { label: t.reload, role: 'reload' },
-        { label: t.devtools, role: 'toggleDevTools' }
+        { label: t.toggleLang, click: () => send('toggleLang') },
+        // Development only: a reload would drop unsaved documents.
+        ...(app.isPackaged
+          ? []
+          : [
+              { type: 'separator' as const },
+              { label: t.reload, role: 'reload' as const },
+              { label: t.devtools, role: 'toggleDevTools' as const }
+            ])
+      ]
+    },
+    {
+      label: t.help,
+      submenu: [
+        { label: t.shortcuts, accelerator: 'F1', click: () => send('shortcuts') },
+        { type: 'separator' },
+        {
+          label: t.logs,
+          click: () => {
+            mkdirSync(logDir(), { recursive: true })
+            void shell.openPath(logDir())
+          }
+        },
+        { label: t.licenses, enabled: existsSync(noticesFile()), click: () => void shell.openPath(noticesFile()) },
+        { type: 'separator' },
+        { label: t.about, click: () => showAbout(t) }
       ]
     }
   ]

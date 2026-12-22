@@ -2,6 +2,8 @@ import { app } from 'electron'
 import { promises as fs } from 'fs'
 import { join, resolve } from 'path'
 import type { OpenResult, SaveResult } from '../shared/types'
+import { atomicWrite } from './atomicWrite'
+import { logError } from './log'
 
 // ---------------------------------------------------------------------------
 // Reading / writing documents, with
@@ -47,7 +49,7 @@ async function storeRecent(list: string[]): Promise<void> {
   recent = list.slice(0, MAX_RECENT)
   try {
     await fs.mkdir(app.getPath('userData'), { recursive: true })
-    await fs.writeFile(recentFile(), JSON.stringify(recent), 'utf8')
+    await atomicWrite(recentFile(), JSON.stringify(recent))
   } catch {
     /* non-fatal: the list just won't survive a restart */
   }
@@ -101,8 +103,11 @@ export async function readDocument(path: string): Promise<OpenResult> {
     await addRecent(abs)
     return { canceled: false, path: abs, contents }
   } catch (e) {
-    await removeRecent(abs)
-    return { canceled: false, path: abs, error: (e as NodeJS.ErrnoException).code ?? 'EREAD' }
+    const code = (e as NodeJS.ErrnoException).code ?? 'EREAD'
+    // Gone for good → forget it; a locked file or offline drive may come back.
+    if (code === 'ENOENT') await removeRecent(abs)
+    else logError('open', e)
+    return { canceled: false, path: abs, error: code }
   }
 }
 
@@ -118,12 +123,30 @@ export async function writeDocument(path: string, contents: string, force = fals
     // 1s tolerance: some file systems round modification times.
     if (now !== null && now > known + 1000) return { canceled: true, path: abs, conflict: true }
   }
-  await fs.writeFile(abs, contents, 'utf8')
+  try {
+    await atomicWrite(abs, contents)
+  } catch (e) {
+    return writeFailed(abs, e)
+  }
   const m = await mtimeOf(abs)
   if (m !== null) knownMtime.set(abs, m)
   allowPath(abs)
   await addRecent(abs)
   return { canceled: false, path: abs }
+}
+
+/** A failed write as a result the UI can explain (never a silent rejection). */
+export function writeFailed(path: string, e: unknown): SaveResult {
+  logError('save', e)
+  return { canceled: true, path, error: (e as NodeJS.ErrnoException).code ?? 'EWRITE' }
+}
+
+/** A tab restored after a crash: it may save back to its file, but if that
+ *  file was changed after the snapshot was taken, saving asks first. */
+export function allowRecovered(path: string, savedAt: number): void {
+  const abs = resolve(path)
+  allowPath(abs)
+  if (!knownMtime.has(abs)) knownMtime.set(abs, savedAt)
 }
 
 /** Document paths passed on the command line ("Open with", drag onto the exe). */

@@ -1,11 +1,15 @@
 import { dialog, BrowserWindow } from 'electron'
-import { readFile, writeFile } from 'fs/promises'
+import { readFile } from 'fs/promises'
 import { extname } from 'path'
 import { FILE_EXTENSION } from '../../shared/constants'
-import { readDocument, writeDocument, allowPath } from '../docFiles'
+import { readDocument, writeDocument, allowPath, writeFailed } from '../docFiles'
+import { atomicWrite } from '../atomicWrite'
+import { currentLang } from '../settings'
 import type { OpenResult, SaveResult, ImageResult } from '../../shared/types'
 
-const FILTERS = [{ name: 'HTML Document', extensions: [FILE_EXTENSION] }]
+const FILTERS = [{ name: 'HTML', extensions: [FILE_EXTENSION, 'htm'] }]
+
+const tr = (ko: string, en: string): string => (currentLang() === 'ko' ? ko : en)
 
 const IMAGE_MIME: Record<string, string> = {
   '.png': 'image/png',
@@ -19,20 +23,21 @@ const IMAGE_MIME: Record<string, string> = {
 
 export async function openImageDialog(win: BrowserWindow): Promise<ImageResult> {
   const { canceled, filePaths } = await dialog.showOpenDialog(win, {
-    title: 'Insert Image',
-    filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'] }],
+    title: tr('그림 넣기', 'Insert Image'),
+    filters: [{ name: tr('그림', 'Images'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'] }],
     properties: ['openFile']
   })
   if (canceled || filePaths.length === 0) return { canceled: true }
   const path = filePaths[0]
   const mime = IMAGE_MIME[extname(path).toLowerCase()] ?? 'application/octet-stream'
-  const buf = await readFile(path)
+  const buf = await readFile(path).catch(() => null)
+  if (!buf) return { canceled: true }
   return { canceled: false, dataUri: `data:${mime};base64,${buf.toString('base64')}` }
 }
 
 export async function openFileDialog(win: BrowserWindow): Promise<OpenResult> {
   const { canceled, filePaths } = await dialog.showOpenDialog(win, {
-    title: 'Open Document',
+    title: tr('문서 열기', 'Open Document'),
     filters: FILTERS,
     properties: ['openFile']
   })
@@ -50,7 +55,7 @@ export async function saveFileAsDialog(
   contents: string
 ): Promise<SaveResult> {
   const { canceled, filePath } = await dialog.showSaveDialog(win, {
-    title: 'Save Document',
+    title: tr('다른 이름으로 저장', 'Save As'),
     defaultPath: suggestedName,
     filters: FILTERS
   })
@@ -66,11 +71,15 @@ export async function saveWordDialog(
   contents: Uint8Array
 ): Promise<SaveResult> {
   const { canceled, filePath } = await dialog.showSaveDialog(win, {
-    title: 'Download as Word',
+    title: tr('워드로 내보내기', 'Export as Word'),
     defaultPath: suggestedName,
-    filters: [{ name: 'Word Document', extensions: ['docx'] }]
+    filters: [{ name: 'Word', extensions: ['docx'] }]
   })
   if (canceled || !filePath) return { canceled: true }
-  await writeFile(filePath, Buffer.from(contents))
+  try {
+    await atomicWrite(filePath, Buffer.from(contents))
+  } catch (e) {
+    return writeFailed(filePath, e)
+  }
   return { canceled: false, path: filePath }
 }

@@ -21,18 +21,21 @@ export function TocSidebar({
         type="button"
         title={t('contents')}
         aria-label={t('contents')}
+        aria-expanded={!collapsed}
         onClick={onToggle}
       >
         ☰
       </button>
       <div className="doc-toc" hidden={collapsed}>
         {items.length === 0 ? (
-          <p style={{ fontSize: 13, color: '#9ca3af', lineHeight: 1.5 }}>{t('noHeadings')}</p>
+          <p style={{ fontSize: 13, opacity: 0.75, lineHeight: 1.5 }}>{t('noHeadings')}</p>
         ) : (
           <ul>
             {items.map((item) => (
               <li key={item.id}>
                 <a
+                  href={`#${item.id}`}
+                  draggable={false}
                   className={`toc-h${item.level}`}
                   onClick={(e) => {
                     e.preventDefault()

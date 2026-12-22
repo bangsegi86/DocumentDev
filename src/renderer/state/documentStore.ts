@@ -28,7 +28,7 @@ interface DocumentState {
 export const useDocumentStore = create<DocumentState>((set) => ({
   filePath: null,
   title: defaultTheme.titleText,
-  lang: 'ko',
+  lang: typeof window === 'undefined' ? 'ko' : window.api.initialLang,
   theme: defaultTheme,
   dirty: false,
 

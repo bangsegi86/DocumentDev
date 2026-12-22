@@ -1,32 +1,41 @@
 import { PAYLOAD_ELEMENT_ID } from './constants'
 import type { DocFile } from './types'
 
+/** Newest payload version this app can read. */
+const MAX_VERSION = 2
+
+export type PayloadResult =
+  | { ok: true; doc: DocFile }
+  /** none: not a DocumentDev file · newer: saved by a later app version ·
+   *  corrupt: editing data present but unreadable (e.g. truncated). */
+  | { ok: false; reason: 'none' | 'newer' | 'corrupt' }
+
 /**
- * Extract the embedded DocFile JSON payload from an exported .html string.
- * Returns null if the file has no DocumentDev payload (e.g. a plain HTML file).
+ * Read the embedded DocFile JSON payload of an exported .html string.
  * Version-2 payloads reference images already present in the visible HTML
  * (see packImages); they are resolved back to full data URIs here.
  */
-export function extractPayload(html: string): DocFile | null {
-  // Match: <script id="docdev-data" type="application/json"> ... </script>
-  const re = new RegExp(
-    `<script[^>]*id=["']${PAYLOAD_ELEMENT_ID}["'][^>]*>([\\s\\S]*?)<\\/script>`,
-    'i'
-  )
-  const match = html.match(re)
-  if (!match) return null
+export function readPayload(html: string): PayloadResult {
+  const open = new RegExp(`<script[^>]*id=["']${PAYLOAD_ELEMENT_ID}["'][^>]*>`, 'i').exec(html)
+  if (!open) return { ok: false, reason: 'none' }
+  const start = open.index + open[0].length
+  const end = html.indexOf('</script>', start)
+  if (end < 0) return { ok: false, reason: 'corrupt' }
   try {
-    const json = decodePayload(match[1].trim())
-    const parsed = safeJsonParse(json) as DocFile
-    if (!parsed || !parsed.tiptapDoc) return null
-    if (parsed.version === 1) return parsed
-    if (parsed.version === 2) {
-      return unpackImages(parsed, collectDataImages(html.slice(0, match.index)))
-    }
-    return null
+    const parsed = safeJsonParse(html.slice(start, end)) as DocFile
+    if (typeof parsed?.version === 'number' && parsed.version > MAX_VERSION) return { ok: false, reason: 'newer' }
+    if (!parsed?.tiptapDoc || !parsed.version) return { ok: false, reason: 'corrupt' }
+    if (parsed.version === 1) return { ok: true, doc: parsed }
+    return { ok: true, doc: unpackImages(parsed, collectDataImages(html.slice(0, open.index))) }
   } catch {
-    return null
+    return { ok: false, reason: 'corrupt' }
   }
+}
+
+/** The document inside an exported .html string, or null if there is none. */
+export function extractPayload(html: string): DocFile | null {
+  const r = readPayload(html)
+  return r.ok ? r.doc : null
 }
 
 /**
@@ -101,8 +110,4 @@ export function unpackImages(doc: DocFile, images: string[]): DocFile {
 export function encodePayload(doc: DocFile): string {
   // JSON cannot contain a raw "</script>"; escaping "<" defensively keeps it inert.
   return JSON.stringify(doc).replace(/</g, '\\u003c')
-}
-
-function decodePayload(raw: string): string {
-  return raw.replace(/\\u003c/g, '<')
 }

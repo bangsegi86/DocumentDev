@@ -1,0 +1,37 @@
+# Checks every push, and builds the Windows .exe files.
+# Download them from the run's "Artifacts" section.
+name: build
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:e2e
+      - run: npm run package:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Test the packaged app
+        run: node test/e2e/run.mjs
+        env:
+          DOCDEV_EXE: release/win-unpacked/DocumentDev.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DocumentDev-windows
+          path: release/*.exe
+          if-no-files-found: error

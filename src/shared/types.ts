@@ -29,6 +29,9 @@ export interface ThemeSettings {
   bodyTextColor: string
   bodyFont: string
   bodyFontSize: string
+  /** How the exported page opens: one long scrolling page, or one chapter
+   *  (주제/H1) at a time, switched from the contents list. */
+  viewMode: 'scroll' | 'sections'
 }
 
 /** The complete editable document, embedded inside the exported .html as JSON. */
@@ -96,7 +99,9 @@ export const IPC = {
   recentClear: 'recent:clear',
   openFromOS: 'file:openFromOS',
   openDropped: 'file:openDropped',
-  rendererReady: 'app:rendererReady'
+  rendererReady: 'app:rendererReady',
+  setSpellcheck: 'app:setSpellcheck',
+  logError: 'app:logError'
 } as const
 
 /** Actions the native menu can dispatch into the renderer. */
@@ -110,10 +115,18 @@ export type MenuAction =
   | 'print'
   | 'find'
   | 'toggleSpellcheck'
+  | 'undo'
+  | 'redo'
+  | 'closeTab'
+  | 'nextTab'
+  | 'prevTab'
+  | 'shortcuts'
   | 'toggleLang'
 
 /** API surface exposed to the renderer via the preload contextBridge. */
 export interface DocApi {
+  /** UI language to start in (remembered choice, else the OS language). */
+  initialLang: Lang
   openFile(): Promise<OpenResult>
   saveFile(path: string, contents: string, force?: boolean): Promise<SaveResult>
   saveFileAs(suggestedName: string, contents: string): Promise<SaveResult>
@@ -151,4 +164,7 @@ export interface DocApi {
   onOpenFromOS(handler: (res: OpenResult) => void): () => void
   /** Tell the main process the editor is ready to receive documents. */
   rendererReady(): void
+  setSpellcheck(on: boolean): void
+  /** Record an unexpected UI error in the local log file. */
+  logError(message: string): void
 }

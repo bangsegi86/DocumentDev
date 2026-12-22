@@ -1,7 +1,10 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { IPC, type DocApi, type Lang, type MenuAction, type OpenResult } from '../shared/types'
 
+const langArg = process.argv.find((a) => a.startsWith('--docdev-lang='))
+
 const api: DocApi = {
+  initialLang: langArg?.endsWith('=en') ? 'en' : 'ko',
   openFile: () => ipcRenderer.invoke(IPC.fileOpen),
   saveFile: (path, contents, force) => ipcRenderer.invoke(IPC.fileSave, path, contents, force),
   saveFileAs: (suggestedName, contents) =>
@@ -43,7 +46,9 @@ const api: DocApi = {
     ipcRenderer.on(IPC.openFromOS, listener)
     return () => ipcRenderer.removeListener(IPC.openFromOS, listener)
   },
-  rendererReady: () => ipcRenderer.send(IPC.rendererReady)
+  rendererReady: () => ipcRenderer.send(IPC.rendererReady),
+  setSpellcheck: (on: boolean) => ipcRenderer.send(IPC.setSpellcheck, on),
+  logError: (message: string) => ipcRenderer.send(IPC.logError, message)
 }
 
 contextBridge.exposeInMainWorld('api', api)

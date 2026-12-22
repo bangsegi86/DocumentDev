@@ -5,6 +5,10 @@ import { slugify } from '../../lib/slugify'
 
 const idPluginKey = new PluginKey('headingId')
 
+/** Transaction meta that asks for a pass over all heading ids even though the
+ *  document itself didn't change (document just loaded, IME input finished). */
+export const REFRESH_HEADING_IDS = 'docdevRefreshHeadingIds'
+
 /**
  * Heading extension that renders an `id` attribute (`<h1 id="slug">`) so the
  * exported document's left navigation can link to it, and the live TOC can
@@ -29,8 +33,24 @@ export const HeadingWithId = Heading.extend({
       ...(this.parent?.() ?? []),
       new Plugin({
         key: idPluginKey,
-        appendTransaction: (_transactions, oldState, newState) => {
-          if (oldState.doc.eq(newState.doc)) return null
+        props: {
+          handleDOMEvents: {
+            // Ids are left alone during IME composition (see below); catch up
+            // once the text is final, so a heading typed in Korean has its id
+            // even if the document is saved right away.
+            compositionend: (view) => {
+              setTimeout(() => {
+                if (!view.isDestroyed && !view.composing) {
+                  view.dispatch(view.state.tr.setMeta(REFRESH_HEADING_IDS, true).setMeta('addToHistory', false))
+                }
+              }, 50)
+              return false
+            }
+          }
+        },
+        appendTransaction: (transactions, oldState, newState) => {
+          const forced = transactions.some((tr) => tr.getMeta(REFRESH_HEADING_IDS))
+          if (!forced && oldState.doc.eq(newState.doc)) return null
           // Don't dispatch while an IME composition is in progress — modifying
           // heading nodes mid-composition breaks Korean/CJK input (doubled jamo).
           if (editor?.view?.composing) return null

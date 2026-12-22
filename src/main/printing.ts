@@ -2,6 +2,8 @@ import { BrowserWindow, dialog, app } from 'electron'
 import { promises as fs } from 'fs'
 import { join } from 'path'
 import type { Lang, SaveResult } from '../shared/types'
+import { atomicWrite } from './atomicWrite'
+import { writeFailed } from './docFiles'
 
 /**
  * Lay the exported document out in a hidden window (the document's own
@@ -37,7 +39,7 @@ async function withPrintWindow<T>(html: string, run: (win: BrowserWindow) => Pro
     return await run(win)
   } finally {
     win.destroy()
-    await fs.rm(dir, { recursive: true, force: true })
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
   }
 }
 
@@ -62,7 +64,11 @@ export async function exportPdf(
       generateDocumentOutline: true
     })
   )
-  await fs.writeFile(filePath, pdf)
+  try {
+    await atomicWrite(filePath, pdf)
+  } catch (e) {
+    return writeFailed(filePath, e)
+  }
   return { canceled: false, path: filePath }
 }
 

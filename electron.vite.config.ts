@@ -39,7 +39,10 @@ export default defineConfig({
             if (!id.includes('node_modules')) return undefined
             if (id.includes('highlight.js') || id.includes('lowlight')) return 'highlight'
             if (id.includes('@tiptap') || id.includes('prosemirror')) return 'editor'
-            return 'vendor'
+            if (/node_modules\/(react|react-dom|scheduler|zustand)\//.test(id)) return 'vendor'
+            // Everything else (mainly the Word library) follows its importer,
+            // so it stays in the lazily loaded export chunk.
+            return undefined
           }
         }
       }

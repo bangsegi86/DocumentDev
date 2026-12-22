@@ -1,7 +1,7 @@
 {
   "name": "documentdev",
-  "version": "0.1.0",
-  "description": "WYSIWYG editor that produces self-contained HTML documentation files with a top title, auto-generated left navigation sidebar, and a center content area (text, code blocks, tables).",
+  "version": "1.0.0",
+  "description": "Editor for self-contained HTML documentation",
   "main": "./out/main/index.js",
   "author": "DocumentDev",
   "license": "MIT",
@@ -13,15 +13,16 @@
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "test": "node test/run-smoke.mjs",
-    "package": "electron-vite build && electron-builder",
-    "package:win": "electron-vite build && electron-builder --win",
-    "package:portable": "electron-vite build && electron-builder --win portable",
-    "package:mac": "electron-vite build && electron-builder --mac",
-    "package:linux": "electron-vite build && electron-builder --linux",
+    "package": "electron-vite build && npm run notices && electron-builder",
+    "package:win": "electron-vite build && npm run notices && electron-builder --win",
+    "package:portable": "electron-vite build && npm run notices && electron-builder --win portable",
+    "package:mac": "electron-vite build && npm run notices && electron-builder --mac",
+    "package:linux": "electron-vite build && npm run notices && electron-builder --linux",
     "gen:icon": "node scripts/gen-icon.mjs",
-    "test:e2e": "electron-vite build && node test/e2e/run.mjs"
+    "test:e2e": "electron-vite build && node test/e2e/run.mjs",
+    "notices": "node scripts/gen-notices.mjs"
   },
-  "dependencies": {
+  "devDependencies": {
     "@tiptap/core": "^2.11.5",
     "@tiptap/extension-code-block-lowlight": "^2.11.5",
     "@tiptap/extension-image": "^2.11.5",
@@ -36,23 +37,21 @@
     "@tiptap/pm": "^2.11.5",
     "@tiptap/react": "^2.11.5",
     "@tiptap/starter-kit": "^2.11.5",
-    "docx": "^9.5.1",
-    "highlight.js": "^11.11.1",
-    "lowlight": "^3.3.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "zustand": "^5.0.3"
-  },
-  "devDependencies": {
     "@types/node": "^22.13.10",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
-    "electron": "^34.3.0",
-    "electron-builder": "^25.1.8",
+    "docx": "^9.5.1",
+    "electron": "45.8.2",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^3.0.0",
+    "highlight.js": "^11.11.1",
+    "lowlight": "^3.3.0",
     "playwright-core": "^1.63.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "typescript": "^5.8.2",
-    "vite": "^6.2.1"
+    "vite": "^6.2.1",
+    "zustand": "^5.0.3"
   }
 }

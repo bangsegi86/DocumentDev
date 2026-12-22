@@ -3,7 +3,7 @@ import type { JSONContent } from '@tiptap/core'
 import type { DocFile } from '@shared/types'
 import { buildExtensions } from '../editor/extensions'
 import { themeToCss } from '../theme/themeToCss'
-import { deriveToc } from '../toc/toc'
+import { deriveToc, withHeadingIds } from '../toc/toc'
 import { highlightCodeBlocks } from '../lib/highlighter'
 import { inlineColors } from './inlineColors'
 import { encodePayload, packImages, collectDataImages } from '@shared/fileFormat'
@@ -30,7 +30,7 @@ function buildTocHtml(doc: JSONContent): string {
  * This file is BOTH the shareable document and the re-editable project file.
  */
 export function exportHtml(docFile: DocFile): string {
-  const doc = docFile.tiptapDoc
+  const doc = withHeadingIds(docFile.tiptapDoc)
   // Same extension list as the editor so headings, code highlighting and tables
   // serialize identically (round-trip safety).
   const bodyHtml = inlineColors(
@@ -48,7 +48,8 @@ export function exportHtml(docFile: DocFile): string {
     themeCss,
     tocHtml,
     bodyHtml,
-    payloadJson: PAYLOAD_PLACEHOLDER
+    payloadJson: PAYLOAD_PLACEHOLDER,
+    viewMode: docFile.theme.viewMode === 'sections' ? 'sections' : 'scroll'
   })
   const at = shell.lastIndexOf(PAYLOAD_PLACEHOLDER)
   const compact: DocFile = { ...docFile, tiptapDoc: compactDoc(doc) }

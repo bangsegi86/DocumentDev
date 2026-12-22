@@ -8,6 +8,8 @@ import { addNumberColumn } from '../tableNumber'
 import { autoFitTable } from '../tableAutoFit'
 import { downscaleDataUri } from '../../lib/downscaleImage'
 import { Icon } from '../../ui/icons'
+import { askText } from '../../ui/dialogs'
+import { normalizeLink, normalizeWebUrl } from '../../lib/links'
 import {
   InsertRowAbove,
   InsertRowBelow,
@@ -155,10 +157,18 @@ function ImageInsertControl({ editor }: { editor: Editor }): JSX.Element {
     const src = await downscaleDataUri(res.dataUri)
     editor.chain().focus().setImage({ src }).run()
   }
-  const fromUrl = (): void => {
+  const fromUrl = async (): Promise<void> => {
     setOpen(false)
-    const url = window.prompt(t('imagePrompt'))
-    if (url) editor.chain().focus().setImage({ src: url }).run()
+    const typed = await askText({
+      title: t('imageUrlTitle'),
+      label: t('imageUrlLabel'),
+      hint: t('imageUrlNote'),
+      placeholder: 'https://',
+      ok: t('insert'),
+      cancel: t('cancel'),
+      validate: (v) => (normalizeWebUrl(v) ? null : t('imageUrlInvalid'))
+    })
+    if (typed !== null) editor.chain().focus().setImage({ src: normalizeWebUrl(typed)! }).run()
   }
 
   return (
@@ -172,7 +182,7 @@ function ImageInsertControl({ editor }: { editor: Editor }): JSX.Element {
             <Icon name="folderOpen" size={16} />
             {t('imageFromFile')}
           </button>
-          <button type="button" role="menuitem" className="tb-menu-item" onMouseDown={(e) => e.preventDefault()} onClick={fromUrl}>
+          <button type="button" role="menuitem" className="tb-menu-item" onMouseDown={(e) => e.preventDefault()} onClick={() => void fromUrl()}>
             <Icon name="link" size={16} />
             {t('imageFromUrl')}
           </button>
@@ -245,13 +255,28 @@ export function Toolbar({
     })
   })
 
-  const toggleLink = (): void => {
-    if (editor.isActive('link')) {
-      editor.chain().focus().unsetLink().run()
-      return
-    }
-    const url = window.prompt(t('insertLinkPrompt'))
-    if (url) editor.chain().focus().setLink({ href: url }).run()
+  // Add, change or (with an empty address) remove a link. With nothing
+  // selected, the address itself is inserted as the link text.
+  const editLink = async (): Promise<void> => {
+    const current = (editor.getAttributes('link').href as string | undefined) ?? ''
+    const typed = await askText({
+      title: t('linkTitle'),
+      label: t('linkLabel'),
+      hint: current ? t('linkRemoveHint') : undefined,
+      initial: current,
+      placeholder: 'https://',
+      ok: t('ok'),
+      cancel: t('cancel'),
+      validate: (v) => (normalizeLink(v) || (current && !v.trim()) ? null : t('linkInvalid'))
+    })
+    if (typed === null) return
+    const chain = editor.chain().focus()
+    const href = normalizeLink(typed)
+    if (!href) chain.extendMarkRange('link').unsetLink().run()
+    else if (current) chain.extendMarkRange('link').setLink({ href }).run()
+    else if (editor.state.selection.empty) {
+      chain.insertContent({ type: 'text', text: typed.trim(), marks: [{ type: 'link', attrs: { href } }] }).run()
+    } else chain.setLink({ href }).run()
   }
 
   const blockStyles = [
@@ -347,7 +372,7 @@ export function Toolbar({
       <div className="tb-group">
         <TableInsertControl editor={editor} inTable={s.inTable} />
         <ImageInsertControl editor={editor} />
-        <Btn onClick={toggleLink} active={s.link} title={s.link ? t('unlink') : t('link')}>
+        <Btn onClick={() => void editLink()} active={s.link} title={t('link')}>
           <Icon name="link" />
         </Btn>
       </div>

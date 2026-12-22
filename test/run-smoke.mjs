@@ -1,5 +1,5 @@
 import esbuild from 'esbuild'
-import { readFile } from 'node:fs/promises'
+import { readFile, mkdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url)
 const cssTextPlugin = {
   name: 'css-as-text',
   setup(build) {
-    build.onResolve({ filter: /\.css(\?raw)?$/ }, (args) => {
+    build.onResolve({ filter: /(\.css(\?raw)?|\.js\?raw)$/ }, (args) => {
       const clean = args.path.replace(/\?raw$/, '')
       const path = clean.startsWith('.')
         ? new URL(clean, pathToFileURL(args.importer)).pathname
@@ -25,12 +25,13 @@ const cssTextPlugin = {
   }
 }
 
+await mkdir('test-output', { recursive: true })
 await esbuild.build({
   entryPoints: ['test/smoke-entry.ts'],
   bundle: true,
   platform: 'node',
   format: 'cjs',
-  outfile: 'out/smoke.cjs',
+  outfile: 'test-output/smoke.cjs',
   logLevel: 'error',
   alias: {
     '@shared': resolve('src/shared'),
@@ -39,4 +40,4 @@ await esbuild.build({
   plugins: [cssTextPlugin]
 })
 
-await import(pathToFileURL('out/smoke.cjs').href)
+await import(pathToFileURL('test-output/smoke.cjs').href)

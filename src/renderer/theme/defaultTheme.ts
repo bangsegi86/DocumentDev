@@ -1,8 +1,8 @@
 import type { ThemeSettings } from '@shared/types'
 
-/** Default theme mirroring the Mushiny "RMS Interface Doc" look from the reference. */
+/** Look of a new document. */
 export const defaultTheme: ThemeSettings = {
-  titleText: 'RMS Interface Doc',
+  titleText: '',
   logoDataUrl: '',
   topBarColor: '#1f3a5f',
   topBarTextColor: '#ffffff',
@@ -24,13 +24,14 @@ export const defaultTheme: ThemeSettings = {
   breadcrumbColor: '#f8fafc',
   bodyTextColor: '#1f2937',
   bodyFont: "-apple-system, 'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Roboto, sans-serif",
-  bodyFontSize: '15px'
+  bodyFontSize: '15px',
+  viewMode: 'scroll'
 }
 
 export const FONT_OPTIONS: { value: string; label: string }[] = [
   {
     value: "-apple-system, 'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Roboto, sans-serif",
-    label: 'System Sans (기본)'
+    label: '시스템 기본 / System'
   },
   { value: "'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif", label: '맑은 고딕 / Apple Gothic' },
   { value: "Georgia, 'Times New Roman', serif", label: 'Serif' },

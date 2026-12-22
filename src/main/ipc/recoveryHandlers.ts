@@ -2,7 +2,8 @@ import { ipcMain, app } from 'electron'
 import { promises as fs } from 'fs'
 import { join } from 'path'
 import { IPC } from '../../shared/types'
-import { allowPath } from '../docFiles'
+import { allowRecovered } from '../docFiles'
+import { atomicWrite } from '../atomicWrite'
 
 /** Directory under userData where per-tab recovery snapshots are kept. */
 function recoveryDir(): string {
@@ -21,7 +22,7 @@ function fileFor(id: string): string {
 export function registerRecoveryHandlers(): void {
   ipcMain.handle(IPC.recoveryWrite, async (_e, id: string, json: string) => {
     await fs.mkdir(recoveryDir(), { recursive: true })
-    await fs.writeFile(fileFor(id), json, 'utf8')
+    await atomicWrite(fileFor(id), json)
   })
 
   ipcMain.handle(IPC.recoveryDelete, async (_e, id: string) => {
@@ -37,8 +38,10 @@ export function registerRecoveryHandlers(): void {
         const json = await fs.readFile(join(recoveryDir(), f), 'utf8')
         // A recovered tab keeps saving to the file it came from.
         try {
-          const p = (JSON.parse(json) as { filePath?: unknown }).filePath
-          if (typeof p === 'string' && /\.html?$/i.test(p)) allowPath(p)
+          const { filePath, savedAt } = JSON.parse(json) as { filePath?: unknown; savedAt?: unknown }
+          if (typeof filePath === 'string' && /\.html?$/i.test(filePath)) {
+            allowRecovered(filePath, typeof savedAt === 'number' ? savedAt : 0)
+          }
         } catch {
           /* unreadable snapshot: the renderer skips it too */
         }

@@ -1,15 +1,17 @@
 import type { Editor } from '@tiptap/react'
-import { createDocument, type JSONContent } from '@tiptap/core'
+import type { JSONContent } from '@tiptap/core'
+import type { Node as PMNode } from '@tiptap/pm/model'
 import { EditorState } from '@tiptap/pm/state'
 import type { DocFile, Lang, OpenResult, ThemeSettings } from '@shared/types'
-import { extractPayload, safeJsonParse } from '@shared/fileFormat'
+import { readPayload, safeJsonParse } from '@shared/fileFormat'
+import { FILE_EXTENSION } from '@shared/constants'
 import { useDocumentStore } from './documentStore'
 import { useTabsStore, tabDocJSON, type TabRecord } from './tabsStore'
-import { saveDocumentAs, writeDocumentFile, dict } from './fileActions'
+import { writeDocumentFile, currentDocFile, alertFailure, safeBaseName, dict } from './fileActions'
+import { askChoice, showAlert } from '../ui/dialogs'
 import { exportHtml } from '../export/exportHtml'
+import { REFRESH_HEADING_IDS } from '../editor/extensions/HeadingWithId'
 import { defaultTheme } from '../theme/defaultTheme'
-import { ko } from '../i18n/ko'
-import { en } from '../i18n/en'
 
 let idSeq = 0
 function genId(): string {
@@ -54,11 +56,26 @@ export function snapshotActive(editor: Editor): void {
   })
 }
 
+/**
+ * Document JSON → editor document, or null if it holds something this version
+ * doesn't know. Callers must refuse such a file: showing it as an empty page
+ * would let the next save wipe the original.
+ */
+function parseDoc(editor: Editor, json: JSONContent): PMNode | null {
+  try {
+    const doc = editor.schema.nodeFromJSON(json)
+    return doc.type === editor.schema.topNodeType ? doc : null
+  } catch (e) {
+    window.api.logError(`unreadable document: ${String(e)}`)
+    return null
+  }
+}
+
 /** The record's saved editor state, or a fresh one (with an empty undo
  *  history) built from its initial content. */
 function stateFor(editor: Editor, rec: TabRecord): EditorState {
   if (rec.state) return rec.state
-  const doc = createDocument(rec.doc ?? '', editor.schema)
+  const doc = (rec.doc && parseDoc(editor, rec.doc)) || editor.schema.topNodeType.createAndFill()!
   return EditorState.create({ schema: editor.schema, doc, plugins: editor.state.plugins })
 }
 
@@ -83,6 +100,7 @@ function loadRecord(editor: Editor, rec: TabRecord): void {
       .setMeta('addToHistory', false)
       .setMeta('preventUpdate', true)
       .setMeta(TAB_SWITCH_META, true)
+      .setMeta(REFRESH_HEADING_IDS, true)
   )
   if (rec.dirty) useDocumentStore.getState().markDirty()
   const top = rec.scrollTop
@@ -135,7 +153,7 @@ export async function openTab(
     : await window.api.openFile()
   if (res.canceled) return
   if (res.error || res.contents === undefined) {
-    window.alert(dict().fileMissing)
+    await alertFailure(dict().openFailed, res.error)
     return
   }
   // Already open? Just switch to that tab instead of opening a duplicate.
@@ -147,9 +165,16 @@ export async function openTab(
     activateTab(editor, existing.id)
     return
   }
-  const payload = extractPayload(res.contents)
-  if (!payload) {
-    window.alert(dict().notDocDevFile)
+  const read = readPayload(res.contents)
+  const d = dict()
+  if (!read.ok) {
+    const message = { none: d.notDocDevFile, newer: d.newerFile, corrupt: d.corruptFile }[read.reason]
+    await showAlert({ title: d.openFailed, message, ok: d.ok })
+    return
+  }
+  const payload = read.doc
+  if (!parseDoc(editor, payload.tiptapDoc)) {
+    await showAlert({ title: d.openFailed, message: d.newerFile, ok: d.ok })
     return
   }
   const ds = useDocumentStore.getState()
@@ -157,7 +182,7 @@ export async function openTab(
   const rec: TabRecord = {
     id: reuseActive ? useTabsStore.getState().activeId : genId(),
     filePath: res.path ?? null,
-    title: payload.title,
+    title: payload.title ?? '',
     theme: { ...defaultTheme, ...payload.theme },
     dirty: false,
     doc: payload.tiptapDoc,
@@ -173,18 +198,28 @@ export async function openTab(
   loadRecord(editor, rec)
 }
 
-function confirmDiscard(): boolean {
-  const { lang } = useDocumentStore.getState()
-  const dict = lang === 'ko' ? ko : en
-  return window.confirm(`${dict.unsavedTitle}\n\n${dict.unsavedMessage}`)
-}
-
-export function closeTab(editor: Editor, id: string): void {
-  const { tabs, activeId } = useTabsStore.getState()
-  const rec = tabs.find((t) => t.id === id)
+/** Close a tab; unsaved work asks Save / Don't save / Cancel first. */
+export async function closeTab(editor: Editor, id: string): Promise<void> {
+  const rec = useTabsStore.getState().tabs.find((t) => t.id === id)
   if (!rec) return
-  const isDirty = id === activeId ? useDocumentStore.getState().dirty : rec.dirty
-  if (isDirty && !confirmDiscard()) return
+  const isDirty = id === useTabsStore.getState().activeId ? useDocumentStore.getState().dirty : rec.dirty
+  if (isDirty) {
+    activateTab(editor, id) // show what is being asked about
+    const d = dict()
+    const choice = await askChoice({
+      title: d.closeUnsavedTitle.replace('{title}', useDocumentStore.getState().title || d.untitled),
+      message: d.closeUnsavedMessage,
+      buttons: [
+        { value: 'save', label: d.save, kind: 'primary' },
+        { value: 'discard', label: d.discard },
+        { value: 'cancel', label: d.cancel }
+      ]
+    })
+    if (choice === 'save') {
+      if (!(await saveTab(editor, id))) return
+    } else if (choice !== 'discard') return
+  }
+  const { tabs, activeId } = useTabsStore.getState()
 
   dropRecovery(id)
   const idx = tabs.findIndex((t) => t.id === id)
@@ -282,64 +317,128 @@ export function anyTabDirty(): boolean {
   return tabs.some((t) => t.id !== activeId && t.dirty)
 }
 
+let saving: Promise<unknown> = Promise.resolve()
+
+/** Save one tab (Save As when `as`, or when it has no file yet).
+ *  Saves run one after another. @returns true if the file was written. */
+export function saveTab(editor: Editor, id: string, as = false): Promise<boolean> {
+  const run = saving.then(() => doSave(editor, id, as))
+  saving = run.catch(() => {})
+  return run
+}
+
+async function doSave(editor: Editor, id: string, as: boolean): Promise<boolean> {
+  const store = useTabsStore.getState
+  const isActive = (): boolean => store().activeId === id
+  const rec = store().tabs.find((t) => t.id === id)
+  if (!rec) return false
+  const ds = useDocumentStore.getState()
+  // Exactly what is being written; edits made while the dialog or the disk is
+  // busy must leave the document marked as unsaved.
+  const live = isActive()
+  const written = live
+    ? { doc: editor.state.doc as unknown, title: ds.title, theme: ds.theme }
+    : { doc: rec.state?.doc ?? rec.doc, title: rec.title, theme: rec.theme }
+  let path = live ? ds.filePath : rec.filePath
+  const d = dict()
+
+  try {
+    const html = exportHtml(
+      live
+        ? currentDocFile(editor)
+        : {
+            version: 1,
+            title: rec.title,
+            lang: ds.lang,
+            theme: rec.theme,
+            tiptapDoc: tabDocJSON(rec) ?? { type: 'doc', content: [{ type: 'paragraph' }] }
+          }
+    )
+    if (path && !as) {
+      if (!(await writeDocumentFile(path, html))) return false
+    } else {
+      const res = await window.api.saveFileAs(`${safeBaseName(written.title)}.${FILE_EXTENSION}`, html)
+      if (res.error) await alertFailure(d.saveFailed, res.error, d.saveFailedHint)
+      if (res.canceled || !res.path) return false
+      path = res.path
+    }
+  } catch (e) {
+    window.api.logError(e instanceof Error ? (e.stack ?? e.message) : String(e))
+    await alertFailure(d.saveFailed, undefined, d.saveFailedHint)
+    return false
+  }
+
+  let clean: boolean
+  if (isActive()) {
+    const now = useDocumentStore.getState()
+    clean = editor.state.doc === written.doc && now.title === written.title && now.theme === written.theme
+    now.setFilePath(path)
+    if (clean) now.markClean()
+    store().update(id, { filePath: path, dirty: !clean })
+  } else {
+    const now = store().tabs.find((t) => t.id === id)
+    clean = !!now && (now.state?.doc ?? now.doc) === written.doc && now.title === written.title && now.theme === written.theme
+    store().update(id, { filePath: path, dirty: !clean })
+  }
+  // Saved over a file another tab had open: that tab no longer owns it.
+  for (const t of store().tabs) {
+    if (t.id !== id && t.filePath === path) store().update(t.id, { filePath: null, dirty: true })
+  }
+  if (clean) dropRecovery(id)
+  return true
+}
+
 /**
- * Save every dirty tab. Tabs with a file path are written silently from their
- * snapshot; unsaved ("Untitled") tabs are activated so the user gets a Save As
- * dialog. Returns false if the user cancels any save.
+ * Save every dirty tab (used before closing the window). Untitled tabs are
+ * shown first so the Save As dialog has context. @returns true only if
+ * nothing unsaved is left.
  */
 export async function saveAllTabs(editor: Editor): Promise<boolean> {
   snapshotActive(editor)
-  const lang = useDocumentStore.getState().lang
-  for (const tab of [...useTabsStore.getState().tabs]) {
-    const activeId = useTabsStore.getState().activeId
-    const isDirty = tab.id === activeId ? useDocumentStore.getState().dirty : tab.dirty
-    if (!isDirty) continue
-
-    if (tab.filePath) {
-      const docFile: DocFile = {
-        version: 1,
-        title: tab.title,
-        lang,
-        theme: tab.theme,
-        tiptapDoc: tabDocJSON(tab) ?? { type: 'doc', content: [{ type: 'paragraph' }] }
-      }
-      if (!(await writeDocumentFile(tab.filePath, exportHtml(docFile)))) return false
-      useTabsStore.getState().update(tab.id, { dirty: false })
-      if (tab.id === activeId) useDocumentStore.getState().markClean()
-      dropRecovery(tab.id)
-    } else {
-      activateTab(editor, tab.id)
-      const saved = await saveDocumentAs(editor)
-      if (!saved) return false
-      dropRecovery(tab.id)
-      snapshotActive(editor)
-    }
+  for (const { id } of [...useTabsStore.getState().tabs]) {
+    const { tabs, activeId } = useTabsStore.getState()
+    const tab = tabs.find((t) => t.id === id)
+    if (!tab || !(id === activeId ? useDocumentStore.getState().dirty : tab.dirty)) continue
+    if (!tab.filePath) activateTab(editor, id)
+    if (!(await saveTab(editor, id))) return false
   }
-  return true
+  return !anyTabDirty()
+}
+
+/** Switch to the next / previous tab (wraps around). */
+export function cycleTab(editor: Editor, step: 1 | -1): void {
+  const { tabs, activeId } = useTabsStore.getState()
+  const i = tabs.findIndex((t) => t.id === activeId)
+  if (tabs.length > 1) activateTab(editor, tabs[(i + step + tabs.length) % tabs.length].id)
 }
 
 /** On startup: if recovery snapshots exist, optionally restore them as tabs. */
 export async function maybeRestoreRecovery(editor: Editor): Promise<void> {
   const raw = await window.api.recoveryList()
   if (raw.length === 0) return
-  const dict = useDocumentStore.getState().lang === 'ko' ? ko : en
-  const docs = raw
-    .map((s) => {
-      try {
-        return safeJsonParse(s) as RecoveryDoc
-      } catch {
-        return null
-      }
-    })
-    .filter((d): d is RecoveryDoc => !!d)
-  if (docs.length === 0) {
-    await window.api.recoveryClear()
-    return
-  }
-  if (!window.confirm(`${dict.recoverTitle}\n\n${dict.recoverMessage}`)) {
-    await window.api.recoveryClear()
-    return
-  }
+  const d = dict()
+  const parsed = raw.map((s) => {
+    try {
+      return safeJsonParse(s) as RecoveryDoc
+    } catch {
+      return null
+    }
+  })
+  // Snapshots this version can't read are left on disk untouched.
+  const docs = parsed.filter((r): r is RecoveryDoc => !!r?.id && (!r.tiptapDoc || !!parseDoc(editor, r.tiptapDoc)))
+  if (docs.length === 0) return
+  const names = docs.map((r) => `· ${r.title || d.untitled}`).join('\n')
+  const choice = await askChoice({
+    title: d.recoverTitle,
+    message: `${d.recoverMessage}\n\n${names}`,
+    buttons: [
+      { value: 'restore', label: d.recoverRestore, kind: 'primary' },
+      { value: 'discard', label: d.recoverDiscard, kind: 'danger' }
+    ]
+  })
+  // Esc keeps the snapshots: they are offered again next time.
+  if (choice === 'discard') docs.forEach((r) => dropRecovery(r.id))
+  if (choice !== 'restore') return
   const tabs: TabRecord[] = docs.map((d) => ({
     id: d.id,
     filePath: d.filePath,

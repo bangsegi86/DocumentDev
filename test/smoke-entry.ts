@@ -4,8 +4,11 @@ import JSZip from 'jszip'
 import { extractPayload } from '../src/shared/fileFormat'
 import { getSchema } from '@tiptap/core'
 import { buildExtensions } from '../src/renderer/editor/extensions'
-import { readFileSync } from 'node:fs'
-import { deriveToc } from '../src/renderer/toc/toc'
+// @ts-expect-error plain JS fixture
+import { sampleDoc, asHtmlFile } from './fixtures.mjs'
+import { readPayload } from '../src/shared/fileFormat'
+import { normalizeLink, normalizeWebUrl } from '../src/renderer/lib/links'
+import { deriveToc, withHeadingIds } from '../src/renderer/toc/toc'
 import { defaultTheme } from '../src/renderer/theme/defaultTheme'
 import type { DocFile } from '../src/shared/types'
 
@@ -198,15 +201,18 @@ assert(themeBlock.slice(0, themeBlock.indexOf('}')).includes('--doc-font-size:')
   const sameDoc = (a: unknown, b: unknown): boolean =>
     schema.nodeFromJSON(a as object).eq(schema.nodeFromJSON(b as object))
 
-  // B2: the real sample (an older version-1 file) re-saves smaller and identical.
-  const sampleHtml = readFileSync('sampleDoc/sample.html', 'utf8')
+  // B2: a large, old-style version-1 file re-saves smaller and identical.
+  const sampleHtml = asHtmlFile(sampleDoc())
   const sample = extractPayload(sampleHtml)!
   assert(!!sample && sample.version === 1, 'old version-1 sample file still opens')
   const resaved = exportHtml(sample)
   const reopened = extractPayload(resaved)!
-  assert(sameDoc(sample.tiptapDoc, reopened.tiptapDoc), 'sample: re-saved document is identical after reopening')
+  assert(sameDoc(withHeadingIds(sample.tiptapDoc), reopened.tiptapDoc), 'sample: re-saved document is identical after reopening')
   const payloadLen = (h: string): number => h.length - h.indexOf('id="docdev-data"')
   console.log(`    sample payload ${payloadLen(sampleHtml)} -> ${payloadLen(resaved)} chars`)
+  const ids = new Set([...resaved.matchAll(/<h[123] id="([^"]+)"/g)].map((m) => m[1]))
+  const targets = [...resaved.matchAll(/class="toc-h\d" href="#([^"]+)"/g)].map((m) => m[1])
+  assert(targets.length > 30 && new Set(targets).size === targets.length && targets.every((t) => ids.has(t)), 'every contents link points at its own heading, even if the source had no ids')
   assert(payloadLen(resaved) < payloadLen(sampleHtml) * 0.7, 'sample: embedded payload at least 30% smaller')
   assert(!resaved.includes('"backgroundColor":null'), 'default-valued attributes are not stored')
 
@@ -235,6 +241,21 @@ assert(themeBlock.slice(0, themeBlock.indexOf('}')).includes('--doc-font-size:')
   assert(dupBack.tiptapDoc.content![4].attrs!.src === 'https://example.com/remote.png', 'remote image URLs are kept as is')
 }
 
+// Text that looks like an escape sequence must survive saving (it once made
+// the file unreadable), and unreadable files must say why.
+{
+  const tricky = 'a \\u003c b </script> \\ "q" <b> $& \u2028'
+  const f: DocFile = { version: 1, title: tricky, lang: 'ko', theme: defaultTheme, tiptapDoc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: tricky }] }] } }
+  const back = readPayload(exportHtml(f))
+  assert(back.ok && back.doc.title === tricky && back.doc.tiptapDoc.content![0].content![0].text === tricky, 'escape-like text round-trips exactly')
+  const why = (h: string): string => { const r = readPayload(h); return r.ok ? 'ok' : r.reason }
+  assert(why('<html></html>') === 'none', 'plain html: not a DocumentDev file')
+  assert(why(exportHtml(f).replace(/"version":\d/, '"version":9')) === 'newer', 'file from a newer app version is recognised')
+  assert(why(exportHtml(f).slice(0, -200)) === 'corrupt', 'truncated file is recognised')
+  assert(normalizeLink('example.com/a') === 'https://example.com/a' && normalizeLink('a@b.co') === 'mailto:a@b.co' && normalizeLink('localhost:3000') === 'http://localhost:3000', 'link: typed addresses are completed')
+  assert(!normalizeLink('javascript:alert(1)') && !normalizeLink('file:///c:/x') && !normalizeLink('두 단어') && !normalizeWebUrl('mailto:a@b.co'), 'link: unusable addresses are rejected')
+}
+
 // Prototype keys in a received file's payload are dropped on load.
 {
   const evilJson = '{"version":1,"title":"x","lang":"ko","theme":{},"tiptapDoc":{"type":"doc","content":[{"type":"paragraph","attrs":{"__proto__":{"onerror":"alert(1)"},"constructor":{"x":1}},"content":[{"type":"text","text":"hi"}]}]}}'
@@ -246,7 +267,7 @@ assert(themeBlock.slice(0, themeBlock.indexOf('}')).includes('--doc-font-size:')
 }
 
 import { writeFileSync } from 'node:fs'
-writeFileSync('out/sample.html', html, 'utf-8')
+writeFileSync('test-output/sample.html', html, 'utf-8')
 console.log('\nwrote out/sample.html (' + html.length + ' bytes)')
 
 // ---- Word (.docx) export: a real OOXML package (async) ----
@@ -286,11 +307,11 @@ async function wordTests(): Promise<void> {
   const evilDoc = await docxParts(evil)
   assert(!/<script/i.test(evilDoc.styles + evilDoc.doc), 'tampered theme values cannot inject markup into Word export')
 
-  writeFileSync('out/sample.docx', basic.bytes)
+  writeFileSync('test-output/sample.docx', basic.bytes)
 
-  // Full-size artifacts for manual/visual review (out/ is not committed).
-  const real = extractPayload(readFileSync('sampleDoc/sample.html', 'utf8'))!
-  writeFileSync('out/sample-real.docx', await exportDocx(real))
+  // Full-size artifacts for manual/visual review (test-output/ is not committed).
+  const real = extractPayload(asHtmlFile(sampleDoc()))!
+  writeFileSync('test-output/sample-real.docx', await exportDocx(real))
   const rich: DocFile = {
     version: 1,
     title: '기능 점검 문서',
@@ -341,7 +362,7 @@ async function wordTests(): Promise<void> {
       ]
     }
   }
-  writeFileSync('out/sample-rich.docx', await exportDocx(rich))
+  writeFileSync('test-output/sample-rich.docx', await exportDocx(rich))
 }
 
 wordTests()
