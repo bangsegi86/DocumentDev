@@ -299,8 +299,11 @@ export function autosaveRecovery(editor: Editor, idleMs = 1500): void {
       tiptapDoc: isActive ? editor.getJSON() : tabDocJSON(t),
       savedAt: Date.now()
     }
-    void window.api.recoveryWrite(t.id, JSON.stringify(payload))
     recoveryWritten.set(t.id, sig)
+    window.api.recoveryWrite(t.id, JSON.stringify(payload)).catch(() => {
+      // Not kept (disk full, …): forget it so the next pass tries again.
+      if (recoveryWritten.get(t.id) === sig) recoveryWritten.delete(t.id)
+    })
   }
 }
 
