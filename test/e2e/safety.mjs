@@ -105,16 +105,12 @@ const suites = [
     await typeAtEnd(a.win, ' 저장 못한 글')
     const rec = join(a.userData, 'recovery')
     await until(() => existsSync(rec) && readdirSync(rec).some((n) => n.endsWith('.json')))
-    a.app.process().kill('SIGKILL')
+    // The app's own pid: on Windows app.process() is only the shell around it.
+    process.kill(await a.app.evaluate(() => process.pid), 'SIGKILL')
     await exited(a.app)
+    await new Promise((r) => setTimeout(r, 1500))
 
-    // Windows needs a moment to clean up the killed processes; until then the
-    // new one takes the old for a running instance and hands over to it.
-    await new Promise((r) => setTimeout(r, 2000))
-    const b = await launch([], a.userData).catch(async () => {
-      await new Promise((r) => setTimeout(r, 4000))
-      return launch([], a.userData)
-    })
+    const b = await launch([], a.userData)
     const asked = await dialogText(b.win)
     check('다시 켜면 복구를 물음 (문서 이름 표시)', asked?.includes('사고문서'), String(asked))
     await answer(b.win, '복구')
