@@ -49,7 +49,7 @@ export function ImageNodeView({ node, updateAttributes, selected }: NodeViewProp
   return (
     <NodeViewWrapper ref={wrapperRef} className="doc-image-nv" data-align={align ?? undefined}>
       <span ref={boxRef} className={`doc-image-box ${selected ? 'selected' : ''}`} style={boxStyle}>
-        <img ref={imgRef} src={src} alt={alt ?? ''} draggable={false} />
+        <img ref={imgRef} src={src} alt={alt ?? ''} decoding="async" draggable={false} />
         {selected &&
           HANDLES.map((dir) => (
             <span

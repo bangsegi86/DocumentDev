@@ -36,6 +36,8 @@ const api: DocApi = {
   saveForCloseResult: (saved: boolean) => ipcRenderer.send(IPC.saveForCloseResult, saved),
   recoveryWrite: (id: string, json: string) => ipcRenderer.invoke(IPC.recoveryWrite, id, json),
   recoveryDelete: (id: string) => ipcRenderer.invoke(IPC.recoveryDelete, id),
+  recoveryWriteImage: (id: string, index: number, dataUri: string) =>
+    ipcRenderer.invoke(IPC.recoveryWriteImage, id, index, dataUri),
   recoveryList: () => ipcRenderer.invoke(IPC.recoveryList),
   recoveryClear: () => ipcRenderer.invoke(IPC.recoveryClear),
   recentList: () => ipcRenderer.invoke(IPC.recentList),

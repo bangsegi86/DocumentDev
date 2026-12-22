@@ -171,6 +171,8 @@ export const ko = {
   viewModeSections: '주제(H1)별로 나눠 보기',
   viewModeHint: '내보낸 문서에 적용됩니다. 읽는 사람도 문서 안에서 바꿀 수 있습니다.',
   themeReading: '내보낸 문서',
+  imagesLostTitle: '그림은 함께 가져오지 못했습니다',
+  imagesLostMessage: '글과 표는 붙여넣었습니다. 그림은 원본에서 하나씩 선택해 복사한 뒤 붙여넣으세요.',
   crashTitle: '화면에 문제가 생겼습니다',
   crashMessage: '편집기를 다시 시작하면 자동으로 보관된 내용을 복구할 수 있습니다.',
   crashReload: '편집기 다시 시작',

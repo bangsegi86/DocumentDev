@@ -3,7 +3,7 @@ import type { JSONContent } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { EditorState } from '@tiptap/pm/state'
 import type { DocFile, Lang, OpenResult, ThemeSettings } from '@shared/types'
-import { readPayload, safeJsonParse } from '@shared/fileFormat'
+import { packImages, readPayload, safeJsonParse, unpackImages } from '@shared/fileFormat'
 import { FILE_EXTENSION } from '@shared/constants'
 import { useDocumentStore } from './documentStore'
 import { useTabsStore, tabDocJSON, type TabRecord } from './tabsStore'
@@ -279,8 +279,7 @@ export function autosaveRecovery(editor: Editor, idleMs = 1500): void {
     const prev = recoveryWritten.get(t.id)
     if (!dirty) {
       if (prev !== 'clean') {
-        void window.api.recoveryDelete(t.id)
-        recoveryWritten.set(t.id, 'clean')
+        dropRecovery(t.id)
       }
       continue
     }
@@ -300,15 +299,41 @@ export function autosaveRecovery(editor: Editor, idleMs = 1500): void {
       savedAt: Date.now()
     }
     recoveryWritten.set(t.id, sig)
-    window.api.recoveryWrite(t.id, JSON.stringify(payload)).catch(() => {
+    keepSnapshot(payload).catch(() => {
       // Not kept (disk full, …): forget it so the next pass tries again.
       if (recoveryWritten.get(t.id) === sig) recoveryWritten.delete(t.id)
     })
   }
 }
 
+/** Pictures already kept for each tab: data URI -> index. */
+const keptImages = new Map<string, Map<string, number>>()
+
+/** Write a snapshot. Its pictures (megabytes, and unchanging) are written
+ *  once each and referred to, so a pause in typing never re-sends them. */
+async function keepSnapshot(snap: RecoveryDoc): Promise<void> {
+  const kept = keptImages.get(snap.id) ?? new Map<string, number>()
+  keptImages.set(snap.id, kept)
+  const wanted = new Set<string>()
+  const collect = (n: JSONContent): void => {
+    const src = n.type === 'image' ? n.attrs?.src : undefined
+    if (typeof src === 'string' && src.startsWith('data:')) wanted.add(src)
+    n.content?.forEach(collect)
+  }
+  if (snap.tiptapDoc) collect(snap.tiptapDoc)
+  if (snap.theme.logoDataUrl) wanted.add(snap.theme.logoDataUrl)
+  for (const src of wanted) {
+    if (kept.has(src)) continue
+    await window.api.recoveryWriteImage(snap.id, kept.size, src)
+    if (keptImages.get(snap.id) !== kept) return // saved or closed meanwhile
+    kept.set(src, kept.size)
+  }
+  await window.api.recoveryWrite(snap.id, JSON.stringify(packImages(snap, kept)))
+}
+
 /** Forget a tab's recovery snapshot (after it was saved or closed). */
 export function dropRecovery(id: string): void {
+  keptImages.delete(id)
   void window.api.recoveryDelete(id)
   recoveryWritten.set(id, 'clean')
 }
@@ -420,9 +445,9 @@ export async function maybeRestoreRecovery(editor: Editor): Promise<void> {
   const raw = await window.api.recoveryList()
   if (raw.length === 0) return
   const d = dict()
-  const parsed = raw.map((s) => {
+  const parsed = raw.map(({ json, images }) => {
     try {
-      return safeJsonParse(s) as RecoveryDoc
+      return unpackImages(safeJsonParse(json) as RecoveryDoc, images)
     } catch {
       return null
     }

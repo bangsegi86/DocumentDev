@@ -13,6 +13,7 @@ import { TableContextMenu } from './editor/menus/TableContextMenu'
 import { ImageMenu } from './editor/menus/ImageMenu'
 import { FindReplaceBar } from './editor/menus/FindReplaceBar'
 import {
+  dict,
   exportWordDocument,
   exportPdfDocument,
   printCurrentDocument
@@ -36,7 +37,7 @@ import {
 import type { MenuAction } from '@shared/types'
 import { APP_NAME } from '@shared/constants'
 import { Icon, AppMark } from './ui/icons'
-import { DialogHost, isDialogOpen } from './ui/dialogs'
+import { DialogHost, isDialogOpen, showAlert } from './ui/dialogs'
 import { ErrorBoundary } from './ui/ErrorBoundary'
 import { ShortcutsDialog } from './ui/ShortcutsDialog'
 import { downscaleDataUri, MAX_LOGO_WIDTH } from './lib/downscaleImage'
@@ -415,7 +416,13 @@ function Workbench(): JSX.Element {
   const [spellcheck, setSpellcheck] = useState(false)
 
   const editor = useEditor({
-    extensions: buildExtensions({ placeholder: t('bodyContentPlaceholder') }),
+    extensions: buildExtensions({
+      placeholder: t('bodyContentPlaceholder'),
+      onImagesLost: () => {
+        const d = dict()
+        void showAlert({ title: d.imagesLostTitle, message: d.imagesLostMessage, ok: d.ok })
+      }
+    }),
     content: '',
     // Don't re-render the whole Workbench on every transaction (typing perf).
     // Components that need live editor state subscribe via useEditorState.

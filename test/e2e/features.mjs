@@ -282,6 +282,7 @@ await suite('파일 열기 (명령줄 · 두 번째 실행 · 최근 문서 · �
   check('두 번째 실행은 기존 창에 탭으로 넘김', code === 0 && two && (await text(w2)).includes('B 본문'))
 
   await w2.click('.bar-split-caret')
+  await w2.waitForSelector('.bar-menu-file-name')
   const names = await w2.$$eval('.bar-menu-file-name', (els) => els.map((e) => e.textContent))
   check('최근 문서 목록', JSON.stringify(names) === JSON.stringify(['문서B.html', '문서A.html']), JSON.stringify(names))
   await w2.click('.bar-menu-file >> nth=1')

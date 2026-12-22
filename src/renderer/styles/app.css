@@ -659,6 +659,12 @@ select {
   box-shadow: 0 1px 2px rgba(20, 30, 50, 0.06), 0 6px 20px rgba(20, 30, 50, 0.05);
 }
 
+/* The writing area is laid out on its own. Without this, every keystroke made
+   the browser re-lay-out the whole window (~10x slower on long documents). */
+.app-body .doc-content {
+  contain: strict;
+}
+
 /* Document title in the top bar: looks like the title, edits in place. */
 .doc-title-input {
   width: 100%;

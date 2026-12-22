@@ -79,11 +79,19 @@ function mapImageSrcs(node: JsonNode, fn: (src: string) => string): JsonNode {
   return out
 }
 
+/** What the two functions below need of a document (saved file or recovery
+ *  snapshot). */
+interface Packable {
+  version?: DocFile['version']
+  theme: DocFile['theme']
+  tiptapDoc: DocFile['tiptapDoc'] | null
+}
+
 /** Replace image data URIs (doc + logo) that occur in `images` by references.
  *  Returns a version-2 file if anything was replaced, else the file as is. */
-export function packImages(doc: DocFile, images: string[]): DocFile {
-  if (images.length === 0) return doc
-  const index = new Map(images.map((src, i) => [src, i]))
+export function packImages<T extends Packable>(doc: T, images: string[] | Map<string, number>): T {
+  const index = images instanceof Map ? images : new Map(images.map((src, i) => [src, i]))
+  if (index.size === 0) return doc
   let used = false
   const ref = (src: string): string => {
     const i = index.get(src)
@@ -91,17 +99,17 @@ export function packImages(doc: DocFile, images: string[]): DocFile {
     used = true
     return IMG_REF_PREFIX + i
   }
-  const tiptapDoc = mapImageSrcs(doc.tiptapDoc as JsonNode, ref) as DocFile['tiptapDoc']
+  const tiptapDoc = doc.tiptapDoc && (mapImageSrcs(doc.tiptapDoc as JsonNode, ref) as DocFile['tiptapDoc'])
   const logo = doc.theme.logoDataUrl ? ref(doc.theme.logoDataUrl) : doc.theme.logoDataUrl
   if (!used) return doc
   return { ...doc, version: 2, theme: { ...doc.theme, logoDataUrl: logo }, tiptapDoc }
 }
 
 /** Inverse of packImages. Unknown references become an empty src. */
-export function unpackImages(doc: DocFile, images: string[]): DocFile {
+export function unpackImages<T extends Packable>(doc: T, images: string[]): T {
   const resolve = (src: string): string =>
     src.startsWith(IMG_REF_PREFIX) ? images[Number(src.slice(IMG_REF_PREFIX.length))] ?? '' : src
-  const tiptapDoc = mapImageSrcs(doc.tiptapDoc as JsonNode, resolve) as DocFile['tiptapDoc']
+  const tiptapDoc = doc.tiptapDoc && (mapImageSrcs(doc.tiptapDoc as JsonNode, resolve) as DocFile['tiptapDoc'])
   const logo = doc.theme?.logoDataUrl ? resolve(doc.theme.logoDataUrl) : doc.theme?.logoDataUrl
   return { ...doc, version: 1, theme: { ...doc.theme, logoDataUrl: logo }, tiptapDoc }
 }

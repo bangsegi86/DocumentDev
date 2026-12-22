@@ -1,5 +1,4 @@
 import StarterKit from '@tiptap/starter-kit'
-import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight'
 import Table from '@tiptap/extension-table'
 import TableRow from '@tiptap/extension-table-row'
 import Link from '@tiptap/extension-link'
@@ -8,6 +7,8 @@ import TextStyle from '@tiptap/extension-text-style'
 import type { Extensions } from '@tiptap/core'
 import { HeadingWithId } from './HeadingWithId'
 import { SearchReplace } from './SearchReplace'
+import { SmartPaste } from './SmartPaste'
+import { FastCodeBlock } from './FastCodeBlock'
 import { TableCellBg, TableHeaderBg } from './TableCellBg'
 import { TextColor } from './TextColor'
 import { ResizableImage } from './ResizableImage'
@@ -17,6 +18,7 @@ interface BuildOptions {
   /** Placeholder is editor-only; omit it when serializing for export. */
   placeholder?: string
   forExport?: boolean
+  onImagesLost?: (count: number) => void
 }
 
 /**
@@ -28,10 +30,10 @@ export function buildExtensions(options: BuildOptions = {}): Extensions {
   const extensions: Extensions = [
     StarterKit.configure({
       heading: false, // replaced by HeadingWithId below
-      codeBlock: false // replaced by CodeBlockLowlight below
+      codeBlock: false // replaced by FastCodeBlock below
     }),
     HeadingWithId.configure({ levels: [1, 2, 3] }),
-    CodeBlockLowlight.configure({ lowlight }),
+    FastCodeBlock.configure({ lowlight }),
     // cellMinWidth: in a narrow window a many-column table scrolls sideways
     // instead of squeezing every column to a letter wide (the default is 25px;
     // 64 stays under the 68px fixed number column). Editor only — the export
@@ -51,7 +53,8 @@ export function buildExtensions(options: BuildOptions = {}): Extensions {
       Placeholder.configure({
         placeholder: options.placeholder ?? ''
       }),
-      SearchReplace
+      SearchReplace,
+      SmartPaste.configure({ onImagesLost: options.onImagesLost ?? (() => {}) })
     )
   }
 

@@ -2,6 +2,7 @@ import Heading from '@tiptap/extension-heading'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { slugify } from '../../lib/slugify'
+import { editTouches } from '../changedBlocks'
 
 const idPluginKey = new PluginKey('headingId')
 
@@ -50,7 +51,7 @@ export const HeadingWithId = Heading.extend({
         },
         appendTransaction: (transactions, oldState, newState) => {
           const forced = transactions.some((tr) => tr.getMeta(REFRESH_HEADING_IDS))
-          if (!forced && oldState.doc.eq(newState.doc)) return null
+          if (!forced && !editTouches(oldState.doc, newState.doc, 'heading')) return null
           // Don't dispatch while an IME composition is in progress — modifying
           // heading nodes mid-composition breaks Korean/CJK input (doubled jamo).
           if (editor?.view?.composing) return null

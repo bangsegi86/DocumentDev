@@ -169,6 +169,8 @@ export const en: Record<keyof typeof ko, string> = {
   viewModeSections: 'One topic (H1) at a time',
   viewModeHint: 'Used by the exported document. Readers can switch it there too.',
   themeReading: 'Exported document',
+  imagesLostTitle: 'The pictures didn’t come along',
+  imagesLostMessage: 'Text and tables were pasted. Copy each picture on its own in the original, then paste it here.',
   crashTitle: 'Something went wrong on this screen',
   crashMessage: 'Restart the editor to recover the automatically kept version.',
   crashReload: 'Restart the editor',

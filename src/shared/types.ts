@@ -92,6 +92,7 @@ export const IPC = {
   recoveryWrite: 'recovery:write',
   recoveryDelete: 'recovery:delete',
   recoveryList: 'recovery:list',
+  recoveryWriteImage: 'recovery:writeImage',
   recoveryClear: 'recovery:clear',
   // Recent documents / documents opened by the OS ("Open with", menu).
   recentList: 'recent:list',
@@ -154,7 +155,9 @@ export interface DocApi {
   /** Crash-recovery autosave: per-tab snapshots persisted in userData. */
   recoveryWrite(id: string, json: string): Promise<void>
   recoveryDelete(id: string): Promise<void>
-  recoveryList(): Promise<string[]>
+  /** Keep one of a tab's pictures; its snapshots refer to it by index. */
+  recoveryWriteImage(id: string, index: number, dataUri: string): Promise<void>
+  recoveryList(): Promise<{ json: string; images: string[] }[]>
   recoveryClear(): Promise<void>
   /** Recent documents, newest first. */
   recentList(): Promise<string[]>
