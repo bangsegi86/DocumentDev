@@ -16,6 +16,7 @@ await suite('표 붙여넣기 (엑셀처럼 표 + 그림이 함께 있는 클립
   await win.click('.ProseMirror')
   await insertTable(win)
   await win.click('.ProseMirror td >> nth=0')
+  await win.waitForTimeout(300) // the editor picks up the caret asynchronously
   await paste(win, {
     html: '<table><tr><td>A1</td><td>B1</td></tr><tr><td>A2</td><td>B2</td></tr></table>',
     text: 'A1\tB1\nA2\tB2',
@@ -72,10 +73,11 @@ await suite('탭별 실행 취소', async () => {
   check('다른 탭 내용 유지', (await text(win)) === 'CCC', await text(win))
 
   await openSample(app, win)
-  const before = (await text(win)).length
+  const length = () => win.evaluate(() => document.querySelector('.ProseMirror').textContent.length)
+  const before = await length()
   await win.click('.ProseMirror h1 >> nth=0')
   await win.keyboard.press('Control+z')
-  check('파일을 연 직후 실행 취소해도 내용 유지', (await text(win)).length === before)
+  check('파일을 연 직후 실행 취소해도 내용 유지', (await length()) === before)
   check('목차가 열린 문서로 갱신', (await win.$$('.doc-toc li')).length > 20)
 })
 
