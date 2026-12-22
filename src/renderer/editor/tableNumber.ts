@@ -1,5 +1,6 @@
 import type { Editor } from '@tiptap/react'
 import type { Node as PMNode } from '@tiptap/pm/model'
+import { closeHistory } from '@tiptap/pm/history'
 import { TableMap } from '@tiptap/pm/tables'
 import { findTable } from './findTable'
 
@@ -48,6 +49,7 @@ export function addNumberColumn(editor: Editor, headerLabel: string): boolean {
     }
   }
   edits.reverse().forEach((edit) => edit())
-  if (tr.docChanged) editor.view.dispatch(tr)
+  // Its own undo step, even right after another edit.
+  if (tr.docChanged) editor.view.dispatch(closeHistory(tr))
   return true
 }

@@ -175,16 +175,34 @@ await Promise.all([
       await paste(win, { html: excel(tr('<td colspan=3>제목</td>') + tr('<td rowspan=2>묶음</td>', '길고 긴 내용이 들어 있는 칸입니다', 'c1') + tr('b2', 'c2')), text: 'x' })
       await inCell(win, 2)
       await win.click('.toolbar button[title="표 크기 자동 맞춤"]')
-      await win.waitForTimeout(200)
+      await win.waitForTimeout(50)
       const [a, b, c] = await win.$$eval('.ProseMirror tr:nth-child(2) td', (cells) => cells.map((x) => x.offsetWidth))
       check('긴 글이 든 열이 가장 넓어짐', b > a * 2 && b > c * 2, `${a}/${b}/${c}`)
       await win.click('.toolbar .tb-btn-menu:has-text("열")')
       await win.click('.tb-menu-item:has-text("맨 앞에 번호 열 추가")')
-      await win.waitForTimeout(200)
+      await win.waitForTimeout(50)
       await expectShape(win, '번호 열을 넣어도 병합이 유지됨', '{1|c3:제목 / 2|r2:묶음|길고 긴 내용이 들어 있는 칸입니다|c1 / 3|b2|c2}')
+      // Commands in quick succession are still separate undo steps.
       for (let i = 0; i < 2; i++) await win.click('.toolbar button[title="실행 취소"]')
       await win.waitForTimeout(150)
       await expectShape(win, '실행 취소로 되돌아감', '{c3:제목 / r2:묶음|길고 긴 내용이 들어 있는 칸입니다|c1 / b2|c2}')
+
+      // Auto-fit right after pasting: within the editor's 500 ms window, in
+      // which adjacent edits are otherwise merged into one undo step.
+      await fresh(win)
+      const left = await win.evaluate(async () => {
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+        const dt = new DataTransfer()
+        dt.setData('text/html', '<table><tr><td>가</td><td>나</td></tr><tr><td>다</td><td>라</td></tr></table>')
+        document.querySelector('.ProseMirror').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+        await wait(60)
+        document.querySelector('.toolbar button[title="표 크기 자동 맞춤"]').click()
+        await wait(60)
+        document.querySelector('.toolbar button[title="실행 취소"]').click()
+        await wait(60)
+        return document.querySelectorAll('.ProseMirror td').length
+      })
+      check('붙여넣은 직후 자동 맞춤을 취소해도 표는 남음', left === 4, `칸 ${left}개`)
     })
     await close(app)
   })()

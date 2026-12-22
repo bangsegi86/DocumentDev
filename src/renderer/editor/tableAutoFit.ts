@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/react'
+import { closeHistory } from '@tiptap/pm/history'
 import { TableMap } from '@tiptap/pm/tables'
 import { findTable } from './findTable'
 
@@ -68,6 +69,7 @@ export function autoFitTable(editor: Editor, numberLabel: string): boolean {
       colwidth: widths.slice(left, left + cell.attrs.colspan)
     })
   }
-  view.dispatch(tr)
+  // Its own undo step, even right after another edit.
+  view.dispatch(closeHistory(tr))
   return true
 }

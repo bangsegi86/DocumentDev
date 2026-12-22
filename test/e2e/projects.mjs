@@ -56,7 +56,7 @@ await Promise.all([
     await paste(win, { png: PNG_1PX })
     await save(win)
     check('첫 저장: 원래 내용과 저장한 내용이 모두 남음', await waitVersions(win, 2), (await versions(win)).join())
-    check('양쪽 패널을 열면 목차를 접어 본문 폭 확보', await win.$eval('.doc-content', (e) => e.clientWidth > 500))
+    check('양쪽 패널을 열면 목차를 접어 본문 폭 확보', await win.$eval('.doc-root', (e) => e.classList.contains('sidebar-collapsed') || innerWidth >= 1500))
     check('문서 파일에는 버전이 들어가지 않음', !readFileSync(file, 'utf8').includes('원래 내용</p><script') && all(join(dir, '.docdev')).length > 0)
 
     await win.click('.version-actions button')
