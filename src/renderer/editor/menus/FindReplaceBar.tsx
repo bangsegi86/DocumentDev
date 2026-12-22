@@ -4,6 +4,7 @@ import { useI18n } from '../../i18n/I18nContext'
 import type { Transaction } from '@tiptap/pm/state'
 import { getSearchState } from '../extensions/SearchReplace'
 import { Icon } from '../../ui/icons'
+import { prefersReducedMotion } from '../../lib/motion'
 import { TAB_SWITCH_META } from '../../state/tabsActions'
 
 /** Floating Find & Replace bar (toggled with Ctrl+F, closed with Esc). */
@@ -67,7 +68,7 @@ export function FindReplaceBar({
     requestAnimationFrame(() => {
       editor.view.dom
         .querySelector('.search-match-current')
-        ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        ?.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
     })
   }
 

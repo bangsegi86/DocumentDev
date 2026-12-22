@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { useDocumentStore } from './state/documentStore'
 import { useTabsStore } from './state/tabsStore'
 import { useI18n } from './i18n/I18nContext'
+import { Icon } from './ui/icons'
 
 /** Document tabs. The active tab's title/dirty come from the live document
  *  store; inactive tabs from their saved snapshot records. */
@@ -79,13 +80,13 @@ export function TabBar({
                 onClose(tab.id)
               }}
             >
-              ×
+              <Icon name="close" size={14} />
             </button>
           </div>
         )
       })}
       <button type="button" className="tab-new" title={t('newTab')} aria-label={t('newTab')} onClick={onNew}>
-        +
+        <Icon name="plus" size={16} />
       </button>
     </div>
   )

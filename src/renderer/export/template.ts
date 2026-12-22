@@ -51,7 +51,10 @@ ${parts.themeCss}
   <header class="doc-topbar">${logo}<span class="doc-topbar-title">${title}</span></header>
   <div class="doc-layout">
     <nav class="doc-sidebar">
-      <button class="doc-sidebar-toggle" id="doc-sidebar-toggle" type="button" aria-label="Toggle contents">&#9776;</button>
+      <div class="doc-sidebar-head">
+        <span class="doc-sidebar-title">${parts.lang === 'ko' ? '목차' : 'Contents'}</span>
+        <button class="doc-sidebar-toggle" id="doc-sidebar-toggle" type="button" title="${parts.lang === 'ko' ? '목차 접기/펼치기' : 'Show or hide contents'}" aria-label="${parts.lang === 'ko' ? '목차 접기/펼치기' : 'Show or hide contents'}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M9.5 4v16"/></svg></button>
+      </div>
       <div class="doc-toc">
         <input class="doc-toc-filter" id="doc-toc-filter" type="search" placeholder="${parts.lang === 'ko' ? '목차 검색' : 'Filter contents'}" aria-label="${parts.lang === 'ko' ? '목차 검색' : 'Filter contents'}" />
 ${parts.tocHtml}

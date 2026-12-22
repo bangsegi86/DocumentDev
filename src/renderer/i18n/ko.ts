@@ -39,7 +39,7 @@ export const ko = {
   numberColumnHeader: '번호',
   // panels & layout
   contents: '목차',
-  noHeadings: '본문에 제목(H1/H2/H3)을 입력하면 여기에 목차가 생성됩니다.',
+  noHeadings: '본문에 주제·부제·소제를 넣으면 여기에 목차가 생깁니다.',
   theme: '테마',
   documentTitle: '문서 제목',
   topBarColor: '상단바 색상',
@@ -173,9 +173,20 @@ export const ko = {
   themeReading: '내보낸 문서',
   imagesLostTitle: '그림은 함께 가져오지 못했습니다',
   imagesLostMessage: '글과 표는 붙여넣었습니다. 그림은 원본에서 하나씩 선택해 복사한 뒤 붙여넣으세요.',
+  statusSaving: '저장 중…',
+  showContents: '목차 펼치기',
+  hideContents: '목차 접기',
+  rowMenu: '행',
+  colMenu: '열',
+  cellMenu: '셀',
+  startTitle: '바로 쓰기 시작하거나, 여기서 고르세요',
+  startTemplate: '인터페이스 정의서 서식',
+  startTemplateHint: '개정 이력, 목록, 요청·응답 표가 준비된 문서',
+  startOpen: '문서 열기',
+  startOpenHint: '저장해 둔 .html 파일 (끌어다 놓아도 됩니다)',
   crashTitle: '화면에 문제가 생겼습니다',
   crashMessage: '편집기를 다시 시작하면 자동으로 보관된 내용을 복구할 수 있습니다.',
   crashReload: '편집기 다시 시작',
   shortcutsTitle: '키보드 단축키',
-  bodyContentPlaceholder: '여기에 문서 내용을 작성하세요. 위 툴바로 제목·표·코드 블록·이미지를 삽입할 수 있습니다.'
+  bodyContentPlaceholder: '여기에 내용을 입력하세요'
 } as const

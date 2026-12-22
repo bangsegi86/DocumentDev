@@ -194,6 +194,31 @@ const suites = [
     await close(again.app)
   }],
 
+  ['시작 화면과 메뉴가 창 안에 보임', async () => {
+    const { app, win } = await launch()
+    await win.click('.start-actions button >> nth=0')
+    await win.waitForSelector('.ProseMirror table')
+    check('서식으로 시작하면 제목·목차·표가 채워짐', (await win.inputValue('.doc-title-input')) === '인터페이스 정의서' && (await until(async () => (await win.$$('.doc-toc li')).length >= 9)) && !(await win.$('.start')))
+    const inside = (sel) => win.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight })
+    await win.click('.bar-split-caret')
+    check('최근 문서 메뉴', await inside('.bar-menu'))
+    await win.keyboard.press('Escape')
+    const box = await win.locator('.ProseMirror td').last().boundingBox()
+    await win.evaluate(() => [...document.querySelectorAll('.ProseMirror td')].pop().scrollIntoView({ block: 'end' }))
+    await win.waitForTimeout(300) // the menu closes on scroll
+    const cell = await win.locator('.ProseMirror td').last().boundingBox()
+    await win.mouse.click((cell ?? box).x + 10, (cell ?? box).y + 10, { button: 'right' })
+    check('화면 아래쪽 칸의 오른쪽 클릭 메뉴', await inside('.ctx-menu'))
+    await win.click('.ctx-tool >> nth=0')
+    check('색상표', await inside('.ctx-palette'))
+    await win.keyboard.press('Escape')
+    await win.click('.tb-btn-menu:has-text("행")')
+    const rows = await win.$$eval('.ProseMirror table:last-of-type tr, .ProseMirror tr', (r) => r.length)
+    await win.click('.tb-menu-item:has-text("아래에 행 추가")')
+    check('행 메뉴로 행 추가', (await win.$$('.ProseMirror tr')).length === rows + 1)
+    await close(app)
+  }],
+
   ['내보낸 문서: 주제별로 보기', async () => {
     const f = join(work, 'sections-src.html')
     writeFileSync(f, asHtmlFile({ ...sampleDoc(), theme: { viewMode: 'sections' } }))

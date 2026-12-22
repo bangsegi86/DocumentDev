@@ -383,7 +383,9 @@ async function doSave(editor: Editor, id: string, as: boolean): Promise<boolean>
           }
     )
     if (path && !as) {
-      if (!(await writeDocumentFile(path, html))) return false
+      store().setSaving(true)
+      const ok = await writeDocumentFile(path, html).finally(() => store().setSaving(false))
+      if (!ok) return false
     } else {
       const res = await window.api.saveFileAs(`${safeBaseName(written.title)}.${FILE_EXTENSION}`, html)
       if (res.error) await alertFailure(d.saveFailed, res.error, d.saveFailedHint)

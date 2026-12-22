@@ -19,6 +19,8 @@ import {
   printCurrentDocument
 } from './state/fileActions'
 import { TabBar } from './TabBar'
+import { StartPanel } from './StartPanel'
+import { prefersReducedMotion } from './lib/motion'
 import { useTabsStore } from './state/tabsStore'
 import {
   initTabs,
@@ -165,7 +167,7 @@ function OpenControl({ onOpen, onOpenPath }: { onOpen: () => void; onOpenPath: (
         <Icon name="chevronDown" size={14} />
       </button>
       {open && (
-        <div className="bar-menu bar-menu-left bar-menu-recent" role="menu">
+        <div className="bar-menu bar-menu-recent" role="menu">
           <div className="bar-menu-heading">{t('recentDocs')}</div>
           {recent.length === 0 ? (
             <div className="bar-menu-empty">{t('noRecentDocs')}</div>
@@ -248,8 +250,9 @@ function AppHeader({
   const { t } = useI18n()
   const dirty = useDocumentStore((s) => s.dirty)
   const filePath = useDocumentStore((s) => s.filePath)
+  const saving = useTabsStore((s) => s.saving)
   const name = baseName(filePath)
-  const status = !filePath ? t('statusNew') : dirty ? t('statusUnsaved') : t('statusSaved')
+  const status = saving ? t('statusSaving') : !filePath ? t('statusNew') : dirty ? t('statusUnsaved') : t('statusSaved')
   return (
     <header className="app-bar">
       <div className="app-id">
@@ -258,7 +261,7 @@ function AppHeader({
           <span className="app-file-name" title={filePath ?? undefined}>
             {name ?? APP_NAME}
           </span>
-          <span className={`app-file-status ${dirty ? 'is-dirty' : !filePath ? 'is-new' : ''}`}>
+          <span role="status" className={`app-file-status ${dirty ? 'is-dirty' : !filePath ? 'is-new' : ''}`}>
             <span className="status-dot" aria-hidden="true" />
             {status}
           </span>
@@ -275,6 +278,7 @@ function AppHeader({
           type="button"
           className={`bar-btn bar-btn-primary ${dirty ? 'is-dirty' : ''}`}
           onClick={onSave}
+          disabled={saving}
           title={`${t('save')} (Ctrl+S)`}
         >
           <Icon name="save" size={16} />
@@ -462,7 +466,10 @@ function Workbench(): JSX.Element {
   }, [])
 
   const scrollToHeading = (id: string): void => {
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    document.getElementById(id)?.scrollIntoView({
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      block: 'start'
+    })
   }
 
   const toggleLang = (): void => {
@@ -595,12 +602,14 @@ function Workbench(): JSX.Element {
 
   if (!editor) return <div className="loading">Loading…</div>
 
+  const openPath = (p: string): void => void window.api.openRecent(p).then((res) => openTab(editor, res))
+
   return (
     <div className="app">
       <AppHeader
         onNew={() => newTab(editor)}
         onOpen={() => void openTab(editor)}
-        onOpenPath={(p) => void window.api.openRecent(p).then((res) => openTab(editor, res))}
+        onOpenPath={openPath}
         onSave={() => saveActive()}
         onSaveAs={() => saveActive(true)}
         onExportWord={() => void exportWordDocument(editor)}
@@ -633,6 +642,7 @@ function Workbench(): JSX.Element {
           <div className="doc-layout">
             <TocSidebar
               items={toc}
+              activeId={trail[trail.length - 1]?.id}
               onSelect={scrollToHeading}
               collapsed={!sidebarOpen}
               onToggle={() => setSidebarOpen((v) => !v)}
@@ -641,6 +651,7 @@ function Workbench(): JSX.Element {
               <Breadcrumb trail={trail} onSelect={scrollToHeading} />
               <main className="doc-content" ref={setContentEl}>
                 <EditorContent editor={editor} />
+                <StartPanel editor={editor} onOpen={() => void openTab(editor)} onOpenPath={openPath} />
               </main>
             </div>
           </div>

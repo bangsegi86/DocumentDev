@@ -1,94 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useEditorState, type Editor } from '@tiptap/react'
 import { useI18n } from '../../i18n/I18nContext'
 import { CODE_LANGUAGES } from '../../lib/languages'
 import { TableGridPicker } from './TableGridPicker'
 import { PRESET_COLORS } from '../../theme/ColorField'
-import { addNumberColumn } from '../tableNumber'
-import { autoFitTable } from '../tableAutoFit'
 import { downscaleDataUri } from '../../lib/downscaleImage'
 import { Icon } from '../../ui/icons'
 import { askText } from '../../ui/dialogs'
 import { normalizeLink, normalizeWebUrl } from '../../lib/links'
-import {
-  InsertRowAbove,
-  InsertRowBelow,
-  InsertColLeft,
-  InsertColRight,
-  DeleteRow,
-  DeleteColumn,
-  HeaderRow,
-  DeleteTable,
-  AutoFitTable
-} from './tableIcons'
-
-interface BtnProps {
-  onClick: () => void
-  active?: boolean
-  disabled?: boolean
-  title: string
-  className?: string
-  children: React.ReactNode
-}
-
-/** Toolbar button. Keeps editor focus (mousedown is swallowed) and exposes its
- *  toggle state to assistive tech via aria-pressed. */
-function Btn({ onClick, active, disabled, title, className, children }: BtnProps): JSX.Element {
-  return (
-    <button
-      type="button"
-      className={`tb-btn ${active ? 'active' : ''} ${className ?? ''}`}
-      title={title}
-      aria-label={title}
-      aria-pressed={active === undefined ? undefined : active}
-      disabled={disabled}
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={onClick}
-    >
-      {children}
-    </button>
-  )
-}
-
-/**
- * Position a popover under its toolbar button with `position: fixed`, so it is
- * never clipped by the toolbar (which scrolls horizontally on narrow windows).
- */
-function useAnchoredStyle(
-  open: boolean,
-  hostRef: React.RefObject<HTMLDivElement>,
-  width = 220
-): React.CSSProperties | undefined {
-  const [style, setStyle] = useState<React.CSSProperties>()
-  useLayoutEffect(() => {
-    if (!open || !hostRef.current) return
-    const r = hostRef.current.getBoundingClientRect()
-    const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8))
-    setStyle({ position: 'fixed', top: r.bottom + 6, left })
-  }, [open, hostRef, width])
-  return style
-}
-
-/** Close a popover when clicking anywhere outside `ref`. */
-function useOutsideClose(open: boolean, setOpen: (v: boolean) => void): React.RefObject<HTMLDivElement> {
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const onDoc = (e: MouseEvent): void => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
-    }
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('mousedown', onDoc)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('mousedown', onDoc)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open, setOpen])
-  return ref
-}
+import { TableTools } from './TableTools'
+import { Btn, useAnchoredStyle, useOutsideClose } from './controls'
 
 /** Text colour: "A" icon whose underline shows the current colour + palette. */
 function TextColorControl({ editor }: { editor: Editor }): JSX.Element {
@@ -287,7 +208,13 @@ export function Toolbar({
   ]
 
   return (
-    <div className="toolbar" role="toolbar" aria-label={t('formatting')}>
+    <div
+      className="toolbar"
+      role="toolbar"
+      aria-label={t('formatting')}
+      // Very narrow windows: the wheel moves the row sideways.
+      onWheel={(e) => (e.currentTarget.scrollLeft += e.deltaY)}
+    >
       <div className="tb-group">
         <Btn onClick={() => editor.chain().focus().undo().run()} title={t('undo')} disabled={!s.canUndo}>
           <Icon name="undo" />
@@ -377,25 +304,7 @@ export function Toolbar({
         </Btn>
       </div>
 
-      {s.inTable && (
-        <div className="tb-group tb-context" role="group" aria-label={t('tableTools')}>
-          <span className="tb-context-label">{t('tableTools')}</span>
-          <Btn onClick={() => editor.chain().focus().addRowBefore().run()} title={t('addRowBefore')}><InsertRowAbove /></Btn>
-          <Btn onClick={() => editor.chain().focus().addRowAfter().run()} title={t('addRowAfter')}><InsertRowBelow /></Btn>
-          <Btn onClick={() => editor.chain().focus().addColumnBefore().run()} title={t('addColBefore')}><InsertColLeft /></Btn>
-          <Btn onClick={() => editor.chain().focus().addColumnAfter().run()} title={t('addColAfter')}><InsertColRight /></Btn>
-          <span className="tb-mini-sep" />
-          <Btn onClick={() => editor.chain().focus().toggleHeaderRow().run()} title={t('toggleHeaderRow')}><HeaderRow /></Btn>
-          <Btn onClick={() => addNumberColumn(editor, t('numberColumnHeader'))} title={t('numberColumn')} className="tb-btn-text">
-            №
-          </Btn>
-          <Btn onClick={() => autoFitTable(editor, t('numberColumnHeader'))} title={t('autoFitTable')}><AutoFitTable /></Btn>
-          <span className="tb-mini-sep" />
-          <Btn onClick={() => editor.chain().focus().deleteRow().run()} title={t('deleteRow')}><DeleteRow /></Btn>
-          <Btn onClick={() => editor.chain().focus().deleteColumn().run()} title={t('deleteCol')}><DeleteColumn /></Btn>
-          <Btn onClick={() => editor.chain().focus().deleteTable().run()} title={t('deleteTable')}><DeleteTable /></Btn>
-        </div>
-      )}
+      {s.inTable && <TableTools editor={editor} />}
 
       <span className="tb-spacer" />
 

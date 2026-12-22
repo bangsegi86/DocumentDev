@@ -151,6 +151,7 @@
     if (active >= 0 && links[headings[active].id]) {
       marked = links[headings[active].id]
       marked.setAttribute('aria-current', 'true')
+      if (marked.offsetParent) marked.scrollIntoView({ block: 'nearest' })
     }
     crumbs.textContent = ''
     trail.filter(Boolean).forEach(function (el, idx) {

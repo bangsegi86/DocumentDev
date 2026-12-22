@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/react'
 import { useI18n } from '../../i18n/I18nContext'
 import {
@@ -184,6 +184,17 @@ export function TableContextMenu({ editor }: { editor: Editor }): JSX.Element | 
     }
   }, [menu])
 
+  // Keep the whole menu inside the window, whatever its height.
+  const boxRef = useRef<HTMLDivElement>(null)
+  const [at, setAt] = useState<React.CSSProperties>({})
+  useLayoutEffect(() => {
+    const box = boxRef.current
+    if (!menu || !box) return
+    const left = Math.max(8, Math.min(menu.x, window.innerWidth - box.offsetWidth - 8))
+    const top = Math.max(8, Math.min(menu.y, window.innerHeight - box.offsetHeight - 8))
+    setAt({ left, top })
+  }, [menu])
+
   if (!menu) return null
 
   const run = (fn: () => void): void => {
@@ -214,15 +225,13 @@ export function TableContextMenu({ editor }: { editor: Editor }): JSX.Element | 
   const currentFill: string = cellAttrs.backgroundColor || ''
   const currentText: string = editor.getAttributes('textStyle').color || '#000000'
 
-  const style: React.CSSProperties = {
-    left: Math.min(menu.x, Math.max(8, window.innerWidth - 252)),
-    top: Math.min(menu.y, Math.max(8, window.innerHeight - 380))
-  }
+  const paletteOnLeft = Number(at.left ?? 0) + 220 + 256 > window.innerWidth
 
   return (
     <div
-      className="ctx-menu"
-      style={style}
+      ref={boxRef}
+      className={`ctx-menu ${paletteOnLeft ? 'palette-left' : ''}`}
+      style={at}
       onMouseDown={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
     >

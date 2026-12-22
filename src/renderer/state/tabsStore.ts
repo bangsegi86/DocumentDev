@@ -29,6 +29,9 @@ export function tabDocJSON(rec: TabRecord): JSONContent | null {
 interface TabsStore {
   tabs: TabRecord[]
   activeId: string
+  /** A save is being written (drives the status text). */
+  saving: boolean
+  setSaving: (saving: boolean) => void
   setAll: (tabs: TabRecord[], activeId: string) => void
   addTab: (rec: TabRecord) => void
   update: (id: string, patch: Partial<TabRecord>) => void
@@ -39,6 +42,8 @@ interface TabsStore {
 export const useTabsStore = create<TabsStore>((set) => ({
   tabs: [],
   activeId: '',
+  saving: false,
+  setSaving: (saving) => set({ saving }),
   setAll: (tabs, activeId) => set({ tabs, activeId }),
   addTab: (rec) => set((s) => ({ tabs: [...s.tabs, rec], activeId: rec.id })),
   update: (id, patch) =>

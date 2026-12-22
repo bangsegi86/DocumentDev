@@ -85,38 +85,59 @@
   display: inline-flex;
 }
 
-/* Hamburger toggle now lives at the top of the left contents sidebar.
-   Expanded: aligned to the right edge. Collapsed: only element in a narrow
-   strip. Top offset is identical in both states (sidebar padding-top: 8px). */
+/* Contents header: title + collapse button, stays put while the list scrolls. */
+.doc-sidebar-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 44px;
+  padding-left: 8px;
+  background: var(--doc-sidebar-bg);
+}
+.doc-sidebar-title {
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.8;
+}
 .doc-sidebar-toggle {
-  display: block;
-  width: -moz-fit-content;
-  width: fit-content;
-  margin: 0 0 8px auto;
-  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
   border: none;
+  border-radius: 6px;
+  background: transparent;
   color: inherit;
-  font-size: 20px;
-  line-height: 1;
   cursor: pointer;
-  padding: 4px 8px;
-  border-radius: 5px;
 }
 .doc-sidebar-toggle:hover {
   background: rgba(0, 0, 0, 0.08);
 }
-/* Collapsed: shrink the sidebar to just the hamburger; hide the TOC list. */
+.doc-toc-hint {
+  margin: 4px 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  opacity: 0.8;
+  word-break: keep-all;
+}
+/* Collapsed: a narrow strip with just the button. */
 .doc-root.sidebar-collapsed .doc-sidebar {
   flex: 0 0 auto;
   width: auto;
-  padding: 8px;
+  padding: 0 6px;
   overflow: hidden;
 }
-.doc-root.sidebar-collapsed .doc-toc {
-  display: none;
+.doc-root.sidebar-collapsed .doc-sidebar-head {
+  padding: 0;
 }
-.doc-root.sidebar-collapsed .doc-sidebar-toggle {
-  margin-bottom: 0;
+.doc-root.sidebar-collapsed .doc-toc,
+.doc-root.sidebar-collapsed .doc-sidebar-title {
+  display: none;
 }
 
 /* ---- 3-pane layout ---- */
@@ -182,8 +203,9 @@
   flex: 0 0 260px;
   background: var(--doc-sidebar-bg);
   color: var(--doc-sidebar-fg);
-  padding: 8px 16px 16px;
+  padding: 0 12px 16px;
   overflow-y: auto;
+  scrollbar-width: thin;
   border-right: 1px solid var(--doc-table-border);
 }
 
@@ -228,6 +250,9 @@
   flex: 1 1 auto;
   overflow-y: auto;
   padding: 32px 48px 120px;
+  /* Korean: break lines between words, not inside them. */
+  word-break: keep-all;
+  overflow-wrap: break-word;
   font-size: var(--doc-font-size);
   line-height: 1.7;
 }
