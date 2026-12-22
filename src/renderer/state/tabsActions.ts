@@ -1,3 +1,4 @@
+import { closeHistory } from '@tiptap/pm/history'
 import type { Editor } from '@tiptap/react'
 import type { JSONContent } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
@@ -23,6 +24,7 @@ function emptyTab(): TabRecord {
   return {
     id: genId(),
     filePath: null,
+    docId: null,
     title: defaultTheme.titleText,
     theme: { ...defaultTheme },
     dirty: false,
@@ -117,6 +119,7 @@ export function initTabs(editor: Editor): void {
   const rec: TabRecord = {
     id: genId(),
     filePath: ds.filePath,
+    docId: null,
     title: ds.title,
     theme: ds.theme,
     dirty: ds.dirty,
@@ -182,6 +185,7 @@ export async function openTab(
   const rec: TabRecord = {
     id: reuseActive ? useTabsStore.getState().activeId : genId(),
     filePath: res.path ?? null,
+    docId: payload.docId ?? null,
     title: payload.title ?? '',
     theme: { ...defaultTheme, ...payload.theme },
     dirty: false,
@@ -245,6 +249,7 @@ export async function closeTab(editor: Editor, id: string): Promise<void> {
 interface RecoveryDoc {
   id: string
   filePath: string | null
+  docId?: string | null
   title: string
   lang: Lang
   theme: ThemeSettings
@@ -292,6 +297,7 @@ export function autosaveRecovery(editor: Editor, idleMs = 1500): void {
     const payload: RecoveryDoc = {
       id: t.id,
       filePath: isActive ? ds.filePath : t.filePath,
+      docId: t.docId,
       title: sig.title,
       lang: ds.lang,
       theme: sig.theme,
@@ -358,21 +364,33 @@ export function saveTab(editor: Editor, id: string, as = false): Promise<boolean
 async function doSave(editor: Editor, id: string, as: boolean): Promise<boolean> {
   const store = useTabsStore.getState
   const isActive = (): boolean => store().activeId === id
-  const rec = store().tabs.find((t) => t.id === id)
-  if (!rec) return false
-  const ds = useDocumentStore.getState()
-  // Exactly what is being written; edits made while the dialog or the disk is
-  // busy must leave the document marked as unsaved.
-  const live = isActive()
-  const written = live
-    ? { doc: editor.state.doc as unknown, title: ds.title, theme: ds.theme }
-    : { doc: rec.state?.doc ?? rec.doc, title: rec.title, theme: rec.theme }
-  let path = live ? ds.filePath : rec.filePath
+  const find = (): TabRecord | undefined => store().tabs.find((t) => t.id === id)
+  const first = find()
+  if (!first) return false
   const d = dict()
+  let written: { doc: unknown; title: string; theme: ThemeSettings }
+  let path = isActive() ? useDocumentStore.getState().filePath : first.filePath
+  let docId: string
 
   try {
-    const html = exportHtml(
-      live
+    const pick = !path || as
+    if (pick) {
+      const title = isActive() ? useDocumentStore.getState().title : first.title
+      path = await window.api.pickSavePath(`${safeBaseName(title)}.${FILE_EXTENSION}`)
+    }
+    if (!path) return false
+    docId = await window.api.claimDocId(path, first.docId)
+    const rec = find()
+    if (!rec) return false
+    // Exactly what is being written; edits made while the disk is busy must
+    // leave the document marked as unsaved.
+    const ds = useDocumentStore.getState()
+    const live = isActive()
+    written = live
+      ? { doc: editor.state.doc, title: ds.title, theme: ds.theme }
+      : { doc: rec.state?.doc ?? rec.doc, title: rec.title, theme: rec.theme }
+    const html = exportHtml({
+      ...(live
         ? currentDocFile(editor)
         : {
             version: 1,
@@ -380,18 +398,13 @@ async function doSave(editor: Editor, id: string, as: boolean): Promise<boolean>
             lang: ds.lang,
             theme: rec.theme,
             tiptapDoc: tabDocJSON(rec) ?? { type: 'doc', content: [{ type: 'paragraph' }] }
-          }
-    )
-    if (path && !as) {
-      store().setSaving(true)
-      const ok = await writeDocumentFile(path, html).finally(() => store().setSaving(false))
-      if (!ok) return false
-    } else {
-      const res = await window.api.saveFileAs(`${safeBaseName(written.title)}.${FILE_EXTENSION}`, html)
-      if (res.error) await alertFailure(d.saveFailed, res.error, d.saveFailedHint)
-      if (res.canceled || !res.path) return false
-      path = res.path
-    }
+          }),
+      docId
+    })
+    store().setSaving(true)
+    // A path just picked: the dialog already confirmed replacing the file.
+    const ok = await writeDocumentFile(path, html, pick).finally(() => store().setSaving(false))
+    if (!ok) return false
   } catch (e) {
     window.api.logError(e instanceof Error ? (e.stack ?? e.message) : String(e))
     await alertFailure(d.saveFailed, undefined, d.saveFailedHint)
@@ -404,11 +417,11 @@ async function doSave(editor: Editor, id: string, as: boolean): Promise<boolean>
     clean = editor.state.doc === written.doc && now.title === written.title && now.theme === written.theme
     now.setFilePath(path)
     if (clean) now.markClean()
-    store().update(id, { filePath: path, dirty: !clean })
+    store().update(id, { filePath: path, docId, dirty: !clean })
   } else {
     const now = store().tabs.find((t) => t.id === id)
     clean = !!now && (now.state?.doc ?? now.doc) === written.doc && now.title === written.title && now.theme === written.theme
-    store().update(id, { filePath: path, dirty: !clean })
+    store().update(id, { filePath: path, docId, dirty: !clean })
   }
   // Saved over a file another tab had open: that tab no longer owns it.
   for (const t of store().tabs) {
@@ -433,6 +446,19 @@ export async function saveAllTabs(editor: Editor): Promise<boolean> {
     if (!(await saveTab(editor, id))) return false
   }
   return !anyTabDirty()
+}
+
+/** Replace the active document's content (one undoable step) with another
+ *  state of it. @returns false if this version can't show that content. */
+export function replaceContent(editor: Editor, file: DocFile): boolean {
+  const doc = parseDoc(editor, file.tiptapDoc)
+  if (!doc) return false
+  const ds = useDocumentStore.getState()
+  ds.setTitle(file.title ?? '')
+  ds.setTheme({ ...defaultTheme, ...file.theme, titleText: file.title ?? '' })
+  // Its own undo step, not joined to typing just before it.
+  editor.view.dispatch(closeHistory(editor.state.tr).replaceWith(0, editor.state.doc.content.size, doc.content))
+  return true
 }
 
 /** Switch to the next / previous tab (wraps around). */
@@ -472,6 +498,7 @@ export async function maybeRestoreRecovery(editor: Editor): Promise<void> {
   const tabs: TabRecord[] = docs.map((d) => ({
     id: d.id,
     filePath: d.filePath,
+    docId: d.docId ?? null,
     title: d.title,
     theme: { ...defaultTheme, ...d.theme },
     dirty: true,

@@ -18,6 +18,12 @@ export interface DialogButton {
   kind?: 'primary' | 'danger'
 }
 
+interface Result {
+  button: string | null
+  value: string
+  second: string
+}
+
 interface Request {
   id: number
   title: string
@@ -31,14 +37,16 @@ interface Request {
     placeholder?: string
     /** Error text for an unusable value, or null when it is fine. */
     validate?: (value: string) => string | null
+    /** An optional second, multi-line field. */
+    second?: { label: string; placeholder?: string }
   }
-  resolve: (r: { button: string | null; value: string }) => void
+  resolve: (r: Result) => void
 }
 
 const useDialogs = create<{ queue: Request[] }>(() => ({ queue: [] }))
 let seq = 0
 
-function push(req: Omit<Request, 'id' | 'resolve'>): Promise<{ button: string | null; value: string }> {
+function push(req: Omit<Request, 'id' | 'resolve'>): Promise<Result> {
   return new Promise((resolve) => {
     seq += 1
     useDialogs.setState((s) => ({ queue: [...s.queue, { ...req, id: seq, resolve }] }))
@@ -58,8 +66,7 @@ export async function showAlert(o: { title: string; message?: string; ok: string
   await push({ title: o.title, message: o.message, buttons: [{ value: 'ok', label: o.ok, kind: 'primary' }] })
 }
 
-/** Ask for a line of text; resolves to null when cancelled. */
-export async function askText(o: {
+interface AskOptions {
   title: string
   label: string
   hint?: string
@@ -68,16 +75,25 @@ export async function askText(o: {
   ok: string
   cancel: string
   validate?: (value: string) => string | null
-}): Promise<string | null> {
+  second?: { label: string; placeholder?: string }
+}
+
+/** Ask for a line of text; resolves to null when cancelled. */
+export async function askText(o: AskOptions): Promise<string | null> {
+  return (await askFields(o))?.value ?? null
+}
+
+/** The same with an optional longer second field. */
+export async function askFields(o: AskOptions): Promise<{ value: string; second: string } | null> {
   const r = await push({
     title: o.title,
     buttons: [
       { value: 'ok', label: o.ok, kind: 'primary' },
       { value: 'cancel', label: o.cancel }
     ],
-    input: { label: o.label, hint: o.hint, initial: o.initial ?? '', placeholder: o.placeholder, validate: o.validate }
+    input: { label: o.label, hint: o.hint, initial: o.initial ?? '', placeholder: o.placeholder, validate: o.validate, second: o.second }
   })
-  return r.button === 'ok' ? r.value : null
+  return r.button === 'ok' ? { value: r.value, second: r.second } : null
 }
 
 /** Renders the current dialog. Mounted once, at the app root. */
@@ -89,6 +105,7 @@ export function DialogHost(): JSX.Element | null {
 function DialogView({ req }: { req: Request }): JSX.Element {
   const { t } = useI18n()
   const [value, setValue] = useState(req.input?.initial ?? '')
+  const [second, setSecond] = useState('')
   const [error, setError] = useState<string | null>(null)
   const boxRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -111,7 +128,7 @@ function DialogView({ req }: { req: Request }): JSX.Element {
       }
     }
     useDialogs.setState((s) => ({ queue: s.queue.filter((r) => r.id !== req.id) }))
-    req.resolve({ button, value })
+    req.resolve({ button, value, second })
   }
 
   const onKeyDown = (e: React.KeyboardEvent): void => {
@@ -124,7 +141,7 @@ function DialogView({ req }: { req: Request }): JSX.Element {
       finish(req.buttons[0].value)
     } else if (e.key === 'Tab') {
       // Keep focus inside the dialog.
-      const items = Array.from(boxRef.current?.querySelectorAll<HTMLElement>('input, button') ?? [])
+      const items = Array.from(boxRef.current?.querySelectorAll<HTMLElement>('input, textarea, button') ?? [])
       const i = items.indexOf(document.activeElement as HTMLElement)
       e.preventDefault()
       items[(i + (e.shiftKey ? -1 : 1) + items.length) % items.length]?.focus()
@@ -165,6 +182,12 @@ function DialogView({ req }: { req: Request }): JSX.Element {
             ) : (
               req.input.hint && <span className="modal-hint">{req.input.hint}</span>
             )}
+          </label>
+        )}
+        {req.input?.second && (
+          <label className="modal-field">
+            <span>{req.input.second.label}</span>
+            <textarea rows={3} value={second} placeholder={req.input.second.placeholder} onChange={(e) => setSecond(e.target.value)} />
           </label>
         )}
         <div className="modal-actions">

@@ -8,6 +8,8 @@ import type { ThemeSettings } from '@shared/types'
 export interface TabRecord {
   id: string
   filePath: string | null
+  /** Identifies the document in the project's version history. */
+  docId: string | null
   title: string
   theme: ThemeSettings
   dirty: boolean

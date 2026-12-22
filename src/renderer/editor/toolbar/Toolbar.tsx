@@ -142,12 +142,16 @@ export function Toolbar({
   editor,
   themeOpen,
   onToggleTheme,
-  onFind
+  onFind,
+  versionsOpen,
+  onToggleVersions
 }: {
   editor: Editor
   themeOpen: boolean
   onToggleTheme: () => void
   onFind: () => void
+  versionsOpen: boolean
+  onToggleVersions: () => void
 }): JSX.Element {
   const { t } = useI18n()
 
@@ -311,6 +315,9 @@ export function Toolbar({
       <div className="tb-group tb-group-end">
         <Btn onClick={onFind} title={`${t('find')} (Ctrl+F)`}>
           <Icon name="search" />
+        </Btn>
+        <Btn onClick={onToggleVersions} active={versionsOpen} title={`${t('versions')} (Ctrl+Shift+H)`}>
+          <Icon name="history" />
         </Btn>
         <Btn onClick={onToggleTheme} active={themeOpen} title={t('theme')}>
           <Icon name="palette" />

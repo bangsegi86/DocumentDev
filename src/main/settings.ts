@@ -10,6 +10,9 @@ interface Settings {
   lang?: Lang
   bounds?: Rectangle
   maximized?: boolean
+  /** Open project folder, and the ones used before (newest first). */
+  project?: string
+  recentProjects?: string[]
 }
 
 let settings: Settings | null = null

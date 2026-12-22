@@ -25,6 +25,8 @@ function reason(code: string | undefined): string {
       return d.errNoPermission
     case 'EBUSY':
       return d.errBusy
+    case 'ENEWER':
+      return d.errNewerStore
     case 'ENOENT':
       return d.errNotFound
     default:
@@ -45,9 +47,9 @@ function alertException(title: string, e: unknown): Promise<void> {
  * Write a document to `path`. If another program changed the file since it
  * was opened/saved, ask before overwriting. @returns true if written.
  */
-export async function writeDocumentFile(path: string, html: string): Promise<boolean> {
+export async function writeDocumentFile(path: string, html: string, force = false): Promise<boolean> {
   const d = dict()
-  let res = await window.api.saveFile(path, html)
+  let res = await window.api.saveFile(path, html, force)
   if (res.conflict) {
     const choice = await askChoice({
       title: d.fileChangedTitle,

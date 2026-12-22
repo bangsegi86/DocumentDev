@@ -61,6 +61,19 @@ export function safeJsonParse(json: string): unknown {
 const IMG_REF_PREFIX = 'docdev-img:'
 const DATA_IMG_RE = /\bsrc="(data:[a-z0-9.+/-]+;base64,[A-Za-z0-9+/=]+)"/gi
 
+/** Distinct embedded pictures of a document (body and logo). */
+export function collectDocImages(doc: Packable): string[] {
+  const seen = new Set<string>()
+  const visit = (n: JsonNode): void => {
+    const src = n.type === 'image' ? n.attrs?.src : undefined
+    if (typeof src === 'string' && src.startsWith('data:')) seen.add(src)
+    n.content?.forEach(visit)
+  }
+  if (doc.tiptapDoc) visit(doc.tiptapDoc as JsonNode)
+  if (doc.theme?.logoDataUrl) seen.add(doc.theme.logoDataUrl)
+  return [...seen]
+}
+
 /** Distinct base64 image data URIs in `html`, in order of first appearance. */
 export function collectDataImages(html: string): string[] {
   const seen = new Set<string>()

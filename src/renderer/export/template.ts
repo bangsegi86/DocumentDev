@@ -20,6 +20,7 @@ interface TemplateParts {
   bodyHtml: string
   payloadJson: string
   viewMode: 'scroll' | 'sections'
+  docId?: string
 }
 
 /**
@@ -38,7 +39,7 @@ export function renderDocumentHtml(parts: TemplateParts): string {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="generator" content="DocumentDev" />
-<title>${title}</title>
+${parts.docId ? `<meta name="docdev-id" content="${escapeHtml(parts.docId)}" />\n` : ''}<title>${title}</title>
 <style>
 html, body { margin: 0; padding: 0; height: 100%; }
 ${documentCss}

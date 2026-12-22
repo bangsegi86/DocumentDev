@@ -1,10 +1,11 @@
 import { ipcMain, BrowserWindow } from 'electron'
 import { IPC, type Lang } from '../../shared/types'
+import { afterSave, beforeSave } from '../projects'
 import { exportPdf, printDocument } from '../printing'
 import {
   openFileDialog,
   saveFile,
-  saveFileAsDialog,
+  pickSavePathDialog,
   saveWordDialog,
   openImageDialog
 } from './dialogs'
@@ -17,9 +18,12 @@ export function registerFileHandlers(): void {
   })
 
   // Only paths the user chose may be written (see docFiles allowPath).
-  ipcMain.handle(IPC.fileSave, (_event, path: string, contents: string, force?: boolean) => {
+  ipcMain.handle(IPC.fileSave, async (_event, path: string, contents: string, force?: boolean) => {
     if (typeof path !== 'string' || !isAllowedPath(path)) return { canceled: true, error: 'ENOTALLOWED' }
-    return saveFile(path, contents, force === true)
+    await beforeSave(path, contents, force === true)
+    const res = await saveFile(path, contents, force === true)
+    if (!res.canceled) afterSave(path, contents)
+    return res
   })
 
   ipcMain.handle(IPC.fileExportPdf, (event, suggestedName: string, html: string, lang: Lang) => {
@@ -43,9 +47,9 @@ export function registerFileHandlers(): void {
   })
   ipcMain.handle(IPC.recentClear, () => clearRecent())
 
-  ipcMain.handle(IPC.fileSaveAs, (event, suggestedName: string, contents: string) => {
+  ipcMain.handle(IPC.filePickSavePath, (event, suggestedName: string) => {
     const win = BrowserWindow.fromWebContents(event.sender)!
-    return saveFileAsDialog(win, suggestedName, contents)
+    return pickSavePathDialog(win, String(suggestedName))
   })
 
   ipcMain.handle(IPC.fileSaveWord, (event, suggestedName: string, contents: Uint8Array) => {

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useEditorState, type Editor } from '@tiptap/react'
 import { useDocumentStore } from './state/documentStore'
 import { useTabsStore } from './state/tabsStore'
+import { useProjectStore } from './state/projectStore'
 import { starterDoc } from './state/starterDoc'
 import { useI18n } from './i18n/I18nContext'
 import { Icon } from './ui/icons'
@@ -10,16 +11,19 @@ import { Icon } from './ui/icons'
 export function StartPanel({
   editor,
   onOpen,
-  onOpenPath
+  onOpenPath,
+  onProject
 }: {
   editor: Editor
   onOpen: () => void
   onOpenPath: (path: string) => void
+  onProject: () => void
 }): JSX.Element | null {
   const { t, lang } = useI18n()
   const isNew = useDocumentStore((s) => !s.filePath)
   const activeId = useTabsStore((s) => s.activeId)
   const empty = useEditorState({ editor, selector: ({ editor }) => editor.isEmpty })
+  const project = useProjectStore((s) => s.project)
   const visible = isNew && empty
   const [recent, setRecent] = useState<string[]>([])
   useEffect(() => {
@@ -50,6 +54,15 @@ export function StartPanel({
             <small>{t('startOpenHint')}</small>
           </span>
         </button>
+        {!project && (
+          <button type="button" onClick={onProject}>
+            <Icon name="folder" />
+            <span>
+              <b>{t('projectOpen')}</b>
+              <small>{t('startProjectHint')}</small>
+            </span>
+          </button>
+        )}
       </div>
       {recent.length > 0 && (
         <>

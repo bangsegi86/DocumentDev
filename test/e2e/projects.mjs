@@ -1,0 +1,184 @@
+// Projects (a folder of documents) and document versions.
+import { existsSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, utimesSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { PNG_1PX, answer, check, close, dialogText, docHtml, finish, launch as start, paste, queueOpen, queueSave, suite, text, until, work } from './harness.mjs'
+
+// These documents are tiny: a step that takes longer than this is stuck.
+async function launch(...args) {
+  const started = await start(...args)
+  started.win.setDefaultTimeout(6000)
+  return started
+}
+const folder = () => mkdtempSync(join(work, 'project-'))
+const all = (dir) => (existsSync(dir) ? readdirSync(dir, { recursive: true }).map(String) : [])
+const count = (dir, end) => all(join(dir, '.docdev')).filter((f) => f.endsWith(end)).length
+const versions = (win) => win.$$eval('.version-main b', (b) => b.map((x) => x.textContent))
+const idOf = (file) => /<meta name="docdev-id" content="([^"]+)"/.exec(readFileSync(file, 'utf8'))?.[1]
+
+async function openProject(app, win, dir) {
+  await queueOpen(app, dir)
+  await win.click('.start-actions button >> nth=2')
+  await win.waitForSelector('.project-panel .tb-btn-menu')
+}
+async function type(win, s) {
+  await win.click('.ProseMirror p >> nth=0')
+  await win.keyboard.press('Control+Home')
+  await win.keyboard.type(s)
+}
+const save = async (win) => {
+  await win.click('.bar-btn-primary')
+  await until(async () => (await win.textContent('.app-file')).includes('저장됨'))
+}
+const waitVersions = (win, n) => until(async () => (await versions(win)).length === n)
+const confirm = async (win, label) => {
+  const said = await dialogText(win)
+  await answer(win, label)
+  await win.waitForSelector('.modal[role="alertdialog"]', { state: 'detached' })
+  return said
+}
+
+await Promise.all([
+  suite('프로젝트와 버전 기록', async () => {
+    const dir = folder()
+    const file = join(dir, '정의서.html')
+    writeFileSync(file, docHtml('정의서', '원래 내용'))
+    writeFileSync(join(dir, '웹페이지.html'), '<html><body>문서가 아님</body></html>')
+    const { app, win, userData } = await launch()
+    await openProject(app, win, dir)
+    check('문서만 목록에 나옴', (await win.$$('.project-docs li')).length === 1 && (await win.textContent('.project-doc-name')) === '정의서')
+    check('폴더를 열기만 해서는 아무것도 만들지 않음', !existsSync(join(dir, '.docdev')))
+    await queueOpen(app, file)
+    await win.click('.bar-split .bar-icon-btn >> nth=0')
+    await until(async () => (await text(win)) === '원래 내용')
+    await win.click('.toolbar button[title^="버전 기록"]')
+
+    await type(win, '하나 ')
+    await paste(win, { png: PNG_1PX })
+    await save(win)
+    check('첫 저장: 원래 내용과 저장한 내용이 모두 남음', await waitVersions(win, 2), (await versions(win)).join())
+    check('양쪽 패널을 열면 목차를 접어 본문 폭 확보', await win.$eval('.doc-content', (e) => e.clientWidth > 500))
+    check('문서 파일에는 버전이 들어가지 않음', !readFileSync(file, 'utf8').includes('원래 내용</p><script') && all(join(dir, '.docdev')).length > 0)
+
+    await win.click('.version-actions button')
+    await win.fill('.modal textarea', '필드 추가')
+    check('버전 이름을 제안', (await win.inputValue('.modal input')) === 'v1.0')
+    await confirm(win, '남기기')
+    check('버전 남기기: 같은 내용의 자동 기록을 대신함', (await until(async () => (await versions(win))[0] === 'v1.0')) && (await versions(win)).length === 2)
+    check('메모 표시', (await win.textContent('.version-main >> nth=0')).includes('필드 추가'))
+    check('목록과 제목에 버전 표시', (await win.textContent('.project-doc-version')) === 'v1.0' && (await win.textContent('.app-file')).includes('v1.0'))
+
+    await type(win, '둘 ')
+    check('고치면 "이후 수정됨"', await until(async () => (await win.textContent('.app-file')).includes('v1.0 이후 수정됨')))
+    await save(win)
+    await waitVersions(win, 3)
+    await save(win)
+    await win.waitForTimeout(500)
+    check('바뀐 것 없이 저장하면 늘지 않음', (await versions(win)).length === 3)
+    check('같은 그림은 한 번만 저장', count(dir, '.png') === 1, String(count(dir, '.png')))
+
+    await win.click('.version-main:has-text("v1.0")')
+    const frame = await (await win.waitForSelector('.version-view iframe')).contentFrame()
+    const shown = await frame.waitForSelector('.doc-content p').then(() => frame.textContent('.doc-content'))
+    check('예전 내용 보기', shown.includes('하나') && !shown.includes('둘'), shown.slice(0, 80))
+    check('보기 화면의 그림', await frame.$eval('.doc-content img', (i) => i.src.startsWith('data:image/png')))
+    await win.keyboard.press('Escape')
+    await win.waitForSelector('.version-view', { state: 'detached' })
+
+    await type(win, '저장 안 한 것 ')
+    await win.click('.version-icon[aria-label="v1.0 되돌리기"]')
+    await confirm(win, '되돌리기')
+    check('되돌리기', await until(async () => !(await text(win)).includes('둘') && (await text(win)).includes('하나')), await text(win))
+    check('되돌리기 전의 저장 안 한 내용도 버전으로 남음', await waitVersions(win, 4))
+    check('되돌린 그림', (await win.$$('.ProseMirror img')).length === 1)
+    await win.click('.ProseMirror')
+    await win.keyboard.press('Control+z')
+    check('되돌리기를 취소할 수 있음', (await text(win)).includes('저장 안 한 것'))
+    await save(win)
+
+    // Named versions stay when only names are shown; deleting is for good.
+    await win.click('.version-actions input')
+    check('남긴 버전만 보기', (await versions(win)).join() === 'v1.0')
+    const contents = count(dir, '.gz')
+    await win.click('.version-icon[aria-label="v1.0 완전히 삭제"]')
+    await confirm(win, '완전히 삭제')
+    check('완전히 삭제: 내용 파일도 사라짐', await until(() => count(dir, '.gz') === contents - 1), `${contents} → ${count(dir, '.gz')}`)
+    const left = await versions(win)
+    await close(app)
+
+    // Renamed outside the app; the project is open again on the next start.
+    const renamed = join(dir, '새 이름.html')
+    renameSync(file, renamed)
+    const again = await launch([], userData)
+    await again.win.waitForSelector('.project-docs button')
+    check('다시 켜면 프로젝트가 열려 있음', (await again.win.textContent('.project-doc-name')) === '새 이름')
+    await again.win.click('.project-docs button')
+    await until(async () => (await text(again.win)).includes('저장 안 한 것'))
+    await again.win.click('.toolbar button[title^="버전 기록"]')
+    check('파일 이름을 바꿔도 기록이 이어짐', await until(async () => (await versions(again.win)).length >= 3), `${left} → ${await versions(again.win)}`)
+    await type(again.win, '이름 바꾼 뒤 ')
+    await save(again.win)
+
+    // A copy is a new document from its first save on.
+    const copy = join(dir, '사본.html')
+    copyFileSync(renamed, copy)
+    await again.win.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await again.win.click('.project-docs button:has-text("사본")')
+    await until(async () => (await again.win.textContent('.app-file')).includes('사본'))
+    check('복사한 파일은 기록을 물려받지 않음', await waitVersions(again.win, 0))
+    await type(again.win, '사본에서 ')
+    await save(again.win)
+    check('복사한 파일은 따로 기록', (await waitVersions(again.win, 2)) && idOf(copy) !== idOf(renamed), (await versions(again.win)).join())
+    await close(again.app)
+  }),
+
+  suite('버전 기록: 새 문서 · 덮어쓰기 · 폴더 밖 · 오류', async () => {
+    const dir = folder()
+    mkdirSync(join(dir, '하위'))
+    const { app, win } = await launch()
+    await openProject(app, win, dir)
+    await win.click('.toolbar button[title^="버전 기록"]')
+    check('저장 전 안내', (await win.textContent('.version-panel')).includes('프로젝트 폴더에 저장하면'))
+    await type(win, '새 문서 ')
+    const file = join(dir, '하위', '새 문서.html')
+    await queueSave(app, file)
+    await save(win)
+    check('새 문서를 하위 폴더에 저장', (await waitVersions(win, 1)) && (await until(async () => (await win.$('.project-folder')) !== null)))
+
+    // Another program changes the file; the user overwrites it.
+    const id = idOf(file)
+    writeFileSync(file, readFileSync(file, 'utf8').replaceAll('새 문서 ', '남이 고친 글 '))
+    const later = new Date(Date.now() + 5000)
+    utimesSync(file, later, later)
+    await type(win, '내 것 ')
+    await win.click('.bar-btn-primary')
+    await dialogText(win)
+    await win.click('.modal-actions button:has-text("덮어")')
+    check('덮어쓴 다른 내용도 버전으로 남음', (await waitVersions(win, 3)) && idOf(file) === id, (await versions(win)).join())
+    await win.click('.version-main >> nth=1')
+    const frame = await (await win.waitForSelector('.version-view iframe')).contentFrame()
+    check('덮어쓴 내용 확인', await until(async () => (await frame.textContent('body')).includes('남이 고친 글')))
+    await win.click('.version-view header button >> nth=1')
+
+    // The history can't be written: the document itself must still be saved.
+    writeFileSync(join(dir, '.docdev', 'project.json'), JSON.stringify({ format: 99 }))
+    await type(win, '더 새로운 앱 ')
+    await win.click('.bar-btn-primary')
+    const said = await dialogText(win)
+    check('기록에 실패해도 문서는 저장되고 이유를 알림', said?.includes('더 새로운 DocumentDev') && readFileSync(file, 'utf8').includes('더 새로운 앱'), said)
+    await answer(win, '확인')
+
+    const outside = join(work, '폴더 밖.html')
+    writeFileSync(outside, docHtml('밖', '폴더 밖 문서'))
+    await queueOpen(app, outside)
+    await win.click('.bar-split .bar-icon-btn >> nth=0')
+    check('폴더 밖 문서 안내', await until(async () => (await win.textContent('.version-panel')).includes('폴더 밖에 있어')))
+    await type(win, '밖 ')
+    await save(win)
+    check('폴더 밖에는 기록하지 않음', !existsSync(join(work, '.docdev')))
+    const refused = await win.evaluate((p) => window.api.projectOpenDoc(p), outside)
+    check('폴더 밖 파일은 프로젝트로 열 수 없음', refused.error === 'ENOTALLOWED')
+    check('고른 적 없는 폴더는 열 수 없음', (await win.evaluate((p) => window.api.projectOpen(p), work)) === null)
+    await close(app)
+  })
+])
+finish()

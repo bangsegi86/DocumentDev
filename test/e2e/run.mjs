@@ -6,7 +6,7 @@ import 'electron' // downloads the binary on first use; do it once, before the p
 
 const here = dirname(fileURLToPath(import.meta.url))
 const codes = await Promise.all(
-  ['features.mjs', 'safety.mjs', 'paste.mjs'].map(
+  ['features.mjs', 'safety.mjs', 'paste.mjs', 'projects.mjs'].map(
     (file) =>
       new Promise((done) => {
         const p = spawn(process.execPath, [join(here, file)], { stdio: ['ignore', 'pipe', 'inherit'] })

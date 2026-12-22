@@ -13,6 +13,7 @@ import { TableContextMenu } from './editor/menus/TableContextMenu'
 import { ImageMenu } from './editor/menus/ImageMenu'
 import { FindReplaceBar } from './editor/menus/FindReplaceBar'
 import {
+  alertFailure,
   dict,
   exportWordDocument,
   exportPdfDocument,
@@ -20,6 +21,9 @@ import {
 } from './state/fileActions'
 import { TabBar } from './TabBar'
 import { StartPanel } from './StartPanel'
+import { ProjectPanel } from './project/ProjectPanel'
+import { VersionPanel } from './project/VersionPanel'
+import { chooseProject, openProjectDoc, refreshProject, useProjectStore } from './state/projectStore'
 import { prefersReducedMotion } from './lib/motion'
 import { useTabsStore } from './state/tabsStore'
 import {
@@ -229,6 +233,8 @@ function OpenControl({ onOpen, onOpenPath }: { onOpen: () => void; onOpenPath: (
 }
 
 function AppHeader({
+  projectOpen,
+  onToggleProject,
   onNew,
   onOpen,
   onOpenPath,
@@ -238,6 +244,8 @@ function AppHeader({
   onExportPdf,
   onPrint
 }: {
+  projectOpen: boolean
+  onToggleProject: () => void
   onExportPdf: () => void
   onPrint: () => void
   onNew: () => void
@@ -252,11 +260,24 @@ function AppHeader({
   const filePath = useDocumentStore((s) => s.filePath)
   const saving = useTabsStore((s) => s.saving)
   const name = baseName(filePath)
+  const project = useProjectStore((s) => s.project)
+  const entry = project?.docs.find((d) => d.path === filePath)
+  const version = !entry?.latest ? '' : dirty || entry.changedSince ? t('versionChangedSince').replace('{label}', entry.latest) : entry.latest
   const status = saving ? t('statusSaving') : !filePath ? t('statusNew') : dirty ? t('statusUnsaved') : t('statusSaved')
   return (
     <header className="app-bar">
       <div className="app-id">
         <AppMark size={26} />
+        <button
+          type="button"
+          className={`bar-icon-btn ${projectOpen ? 'open' : ''}`}
+          onClick={onToggleProject}
+          title={t('project')}
+          aria-label={t('project')}
+          aria-expanded={projectOpen}
+        >
+          <Icon name="folder" />
+        </button>
         <div className="app-file">
           <span className="app-file-name" title={filePath ?? undefined}>
             {name ?? APP_NAME}
@@ -264,6 +285,7 @@ function AppHeader({
           <span role="status" className={`app-file-status ${dirty ? 'is-dirty' : !filePath ? 'is-new' : ''}`}>
             <span className="status-dot" aria-hidden="true" />
             {status}
+            {version && <span className="app-file-version">{version}</span>}
           </span>
         </div>
       </div>
@@ -450,7 +472,14 @@ function Workbench(): JSX.Element {
   const trail = useScrollTrail(contentEl, toc)
   const [showFind, setShowFind] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [themeOpen, setThemeOpen] = useState(false)
+  // One panel at a time on the right.
+  const [side, setSide] = useState<'theme' | 'versions' | null>(null)
+  const toggleSide = (which: 'theme' | 'versions'): void => setSide((s) => (s === which ? null : which))
+  const themeOpen = side === 'theme'
+  const [projectOpen, setProjectOpen] = useState(false)
+  const openProject = (): void => {
+    void chooseProject().then((ok) => ok && setProjectOpen(true))
+  }
   const [showShortcuts, setShowShortcuts] = useState(false)
 
   // Ctrl/Cmd+F opens Find & Replace.
@@ -515,7 +544,9 @@ function Workbench(): JSX.Element {
       closeTab: () => void closeTab(editor, useTabsStore.getState().activeId),
       nextTab: () => cycleTab(editor, 1),
       prevTab: () => cycleTab(editor, -1),
-      shortcuts: () => setShowShortcuts(true)
+      shortcuts: () => setShowShortcuts(true),
+      openProject,
+      versions: () => toggleSide('versions')
     }
     const off = window.api.onMenuAction((action) => {
       // The native menu still works while an in-app question is open; only
@@ -570,6 +601,31 @@ function Workbench(): JSX.Element {
     return () => off()
   }, [editor])
 
+  // The project open last time, then keep its list current: after saves, and
+  // when coming back from another program that may have changed the folder.
+  useEffect(() => {
+    void refreshProject().then(() => useProjectStore.getState().project && setProjectOpen(true))
+    const onFocus = (): void => void refreshProject()
+    window.addEventListener('focus', onFocus)
+    const off = window.api.onProjectChanged((error) => {
+      void refreshProject()
+      if (error) void alertFailure(dict().versionAutoFailed, error)
+    })
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      off()
+    }
+  }, [])
+
+  // Both side panels in a small window: fold the contents list so the page
+  // keeps a usable width, and bring it back afterwards.
+  useEffect(() => {
+    if (!projectOpen || !side || window.innerWidth >= 1500) return
+    let was = true
+    setSidebarOpen((open) => ((was = open), false))
+    return () => setSidebarOpen((open) => open || was)
+  }, [projectOpen, side !== null])
+
   // Periodic crash-recovery autosave. Cheap when idle: it only serializes a
   // tab whose content changed since its last snapshot, and waits for a pause
   // in typing so a large document never stalls a keystroke.
@@ -607,6 +663,8 @@ function Workbench(): JSX.Element {
   return (
     <div className="app">
       <AppHeader
+        projectOpen={projectOpen}
+        onToggleProject={() => setProjectOpen((v) => !v)}
         onNew={() => newTab(editor)}
         onOpen={() => void openTab(editor)}
         onOpenPath={openPath}
@@ -624,13 +682,16 @@ function Workbench(): JSX.Element {
       <Toolbar
         editor={editor}
         themeOpen={themeOpen}
-        onToggleTheme={() => setThemeOpen((v) => !v)}
+        onToggleTheme={() => toggleSide('theme')}
+        versionsOpen={side === 'versions'}
+        onToggleVersions={() => toggleSide('versions')}
         onFind={() => setShowFind(true)}
       />
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
       <TableContextMenu editor={editor} />
       <ImageMenu editor={editor} />
-      <div className={`app-body ${themeOpen ? 'theme-open' : ''}`}>
+      <div className={`app-body ${side ? `${side}-open` : ''}`}>
+        {projectOpen && <ProjectPanel onOpenDoc={(p) => void openProjectDoc(editor, p)} onClose={() => setProjectOpen(false)} />}
         {showFind && <FindReplaceBar editor={editor} onClose={() => setShowFind(false)} />}
         <div className={`doc-root ${sidebarOpen ? '' : 'sidebar-collapsed'}`} style={themeToStyle(theme)}>
           <header className="doc-topbar">
@@ -651,12 +712,13 @@ function Workbench(): JSX.Element {
               <Breadcrumb trail={trail} onSelect={scrollToHeading} />
               <main className="doc-content" ref={setContentEl}>
                 <EditorContent editor={editor} />
-                <StartPanel editor={editor} onOpen={() => void openTab(editor)} onOpenPath={openPath} />
+                <StartPanel editor={editor} onOpen={() => void openTab(editor)} onOpenPath={openPath} onProject={openProject} />
               </main>
             </div>
           </div>
         </div>
-        {themeOpen && <ThemePanel onClose={() => setThemeOpen(false)} />}
+        {themeOpen && <ThemePanel onClose={() => setSide(null)} />}
+        {side === 'versions' && <VersionPanel editor={editor} onClose={() => setSide(null)} />}
       </div>
     </div>
   )

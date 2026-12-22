@@ -49,7 +49,8 @@ export function exportHtml(docFile: DocFile): string {
     tocHtml,
     bodyHtml,
     payloadJson: PAYLOAD_PLACEHOLDER,
-    viewMode: docFile.theme.viewMode === 'sections' ? 'sections' : 'scroll'
+    viewMode: docFile.theme.viewMode === 'sections' ? 'sections' : 'scroll',
+    docId: docFile.docId
   })
   const at = shell.lastIndexOf(PAYLOAD_PLACEHOLDER)
   const compact: DocFile = { ...docFile, tiptapDoc: compactDoc(doc) }

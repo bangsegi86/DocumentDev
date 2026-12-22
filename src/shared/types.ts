@@ -36,6 +36,8 @@ export interface ThemeSettings {
 
 /** The complete editable document, embedded inside the exported .html as JSON. */
 export interface DocFile {
+  /** Identifies the document across renames, for its version history. */
+  docId?: string
   /** 1 = self-contained payload; 2 = payload references images already in the
    *  visible HTML (written only when the doc has embedded images). In memory
    *  (after extractPayload) a document is always version 1. */
@@ -44,6 +46,34 @@ export interface DocFile {
   lang: Lang
   theme: ThemeSettings
   tiptapDoc: JSONContent
+}
+
+/** The open project: a folder and the documents in it. */
+export interface ProjectInfo {
+  root: string
+  name: string
+  docs: ProjectDoc[]
+}
+export interface ProjectDoc {
+  path: string
+  name: string
+  /** Subfolder within the project, '' at the top. */
+  folder: string
+  /** Label of the last named version, if any. */
+  latest: string | null
+  /** Saved again since that version. */
+  changedSince: boolean
+}
+
+/** One kept version of a document. */
+export interface VersionInfo {
+  id: string
+  time: number
+  /** Named by the user; otherwise kept automatically on save. */
+  named: boolean
+  label: string | null
+  note: string
+  title: string
 }
 
 /** Result of opening a file from disk. */
@@ -77,7 +107,7 @@ export interface ImageResult {
 export const IPC = {
   fileOpen: 'file:open',
   fileSave: 'file:save',
-  fileSaveAs: 'file:saveAs',
+  filePickSavePath: 'file:pickSavePath',
   fileSaveWord: 'file:saveWord',
   fileExportPdf: 'file:exportPdf',
   filePrint: 'file:print',
@@ -101,6 +131,19 @@ export const IPC = {
   openFromOS: 'file:openFromOS',
   openDropped: 'file:openDropped',
   rendererReady: 'app:rendererReady',
+  projectCurrent: 'project:current',
+  projectChoose: 'project:choose',
+  projectRecent: 'project:recent',
+  projectOpen: 'project:open',
+  projectClose: 'project:close',
+  projectReveal: 'project:reveal',
+  projectOpenDoc: 'project:openDoc',
+  projectChanged: 'project:changed',
+  claimDocId: 'version:claimDocId',
+  versionList: 'version:list',
+  versionRead: 'version:read',
+  versionName: 'version:name',
+  versionDelete: 'version:delete',
   setSpellcheck: 'app:setSpellcheck',
   logError: 'app:logError'
 } as const
@@ -122,6 +165,8 @@ export type MenuAction =
   | 'nextTab'
   | 'prevTab'
   | 'shortcuts'
+  | 'openProject'
+  | 'versions'
   | 'toggleLang'
 
 /** API surface exposed to the renderer via the preload contextBridge. */
@@ -130,7 +175,8 @@ export interface DocApi {
   initialLang: Lang
   openFile(): Promise<OpenResult>
   saveFile(path: string, contents: string, force?: boolean): Promise<SaveResult>
-  saveFileAs(suggestedName: string, contents: string): Promise<SaveResult>
+  /** Ask where to save; the chosen path may then be written with saveFile. */
+  pickSavePath(suggestedName: string): Promise<string | null>
   /** Save a .docx file (binary). */
   saveWord(suggestedName: string, contents: Uint8Array): Promise<SaveResult>
   /** Render the exported HTML to an A4 PDF (asks where to save). */
@@ -168,6 +214,25 @@ export interface DocApi {
   /** Tell the main process the editor is ready to receive documents. */
   rendererReady(): void
   setSpellcheck(on: boolean): void
+
+  // ---- Projects and versions ----
+  /** The open project (the last one, on start), freshly listed. */
+  projectCurrent(): Promise<ProjectInfo | null>
+  projectChoose(): Promise<ProjectInfo | null>
+  projectRecent(): Promise<string[]>
+  projectOpen(path: string): Promise<ProjectInfo | null>
+  projectClose(): Promise<void>
+  projectReveal(): Promise<void>
+  projectOpenDoc(path: string): Promise<OpenResult>
+  /** Documents or versions changed; `error` if a version couldn't be kept. */
+  onProjectChanged(handler: (error?: string) => void): () => void
+  /** The id to save a document under at `path` (new for copies). */
+  claimDocId(path: string, docId: string | null): Promise<string>
+  versionList(path: string, docId: string | null): Promise<VersionInfo[]>
+  versionRead(docId: string, id: string): Promise<DocFile | null>
+  /** Name the saved state of the file. Resolves to an error code or null. */
+  versionName(path: string, label: string, note: string): Promise<string | null>
+  versionDelete(docId: string, id: string): Promise<boolean>
   /** Record an unexpected UI error in the local log file. */
   logError(message: string): void
 }

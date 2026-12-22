@@ -1,10 +1,11 @@
 import { dialog, BrowserWindow } from 'electron'
 import { readFile } from 'fs/promises'
-import { extname } from 'path'
+import { basename, extname, join } from 'path'
 import { FILE_EXTENSION } from '../../shared/constants'
 import { readDocument, writeDocument, allowPath, writeFailed } from '../docFiles'
 import { atomicWrite } from '../atomicWrite'
 import { currentLang } from '../settings'
+import { projectRoot } from '../projects'
 import type { OpenResult, SaveResult, ImageResult } from '../../shared/types'
 
 const FILTERS = [{ name: 'HTML', extensions: [FILE_EXTENSION, 'htm'] }]
@@ -49,20 +50,18 @@ export async function saveFile(path: string, contents: string, force = false): P
   return writeDocument(path, contents, force)
 }
 
-export async function saveFileAsDialog(
-  win: BrowserWindow,
-  suggestedName: string,
-  contents: string
-): Promise<SaveResult> {
+/** Ask where to save a document. The path may then be written (the dialog has
+ *  already confirmed replacing an existing file). */
+export async function pickSavePathDialog(win: BrowserWindow, suggestedName: string): Promise<string | null> {
+  const folder = projectRoot()
   const { canceled, filePath } = await dialog.showSaveDialog(win, {
     title: tr('다른 이름으로 저장', 'Save As'),
-    defaultPath: suggestedName,
+    defaultPath: folder ? join(folder, basename(suggestedName)) : suggestedName,
     filters: FILTERS
   })
-  if (canceled || !filePath) return { canceled: true }
-  // The user picked this path in the dialog (and confirmed any overwrite).
+  if (canceled || !filePath) return null
   allowPath(filePath)
-  return writeDocument(filePath, contents, true)
+  return filePath
 }
 
 export async function saveWordDialog(

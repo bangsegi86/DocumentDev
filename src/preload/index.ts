@@ -7,8 +7,7 @@ const api: DocApi = {
   initialLang: langArg?.endsWith('=en') ? 'en' : 'ko',
   openFile: () => ipcRenderer.invoke(IPC.fileOpen),
   saveFile: (path, contents, force) => ipcRenderer.invoke(IPC.fileSave, path, contents, force),
-  saveFileAs: (suggestedName, contents) =>
-    ipcRenderer.invoke(IPC.fileSaveAs, suggestedName, contents),
+  pickSavePath: (suggestedName) => ipcRenderer.invoke(IPC.filePickSavePath, suggestedName),
   saveWord: (suggestedName, contents) =>
     ipcRenderer.invoke(IPC.fileSaveWord, suggestedName, contents),
   exportPdf: (suggestedName, html, lang) => ipcRenderer.invoke(IPC.fileExportPdf, suggestedName, html, lang),
@@ -50,6 +49,23 @@ const api: DocApi = {
   },
   rendererReady: () => ipcRenderer.send(IPC.rendererReady),
   setSpellcheck: (on: boolean) => ipcRenderer.send(IPC.setSpellcheck, on),
+  projectCurrent: () => ipcRenderer.invoke(IPC.projectCurrent),
+  projectChoose: () => ipcRenderer.invoke(IPC.projectChoose),
+  projectRecent: () => ipcRenderer.invoke(IPC.projectRecent),
+  projectOpen: (path) => ipcRenderer.invoke(IPC.projectOpen, path),
+  projectClose: () => ipcRenderer.invoke(IPC.projectClose),
+  projectReveal: () => ipcRenderer.invoke(IPC.projectReveal),
+  projectOpenDoc: (path) => ipcRenderer.invoke(IPC.projectOpenDoc, path),
+  onProjectChanged: (handler) => {
+    const listener = (_e: unknown, error?: string): void => handler(error)
+    ipcRenderer.on(IPC.projectChanged, listener)
+    return () => ipcRenderer.removeListener(IPC.projectChanged, listener)
+  },
+  claimDocId: (path, docId) => ipcRenderer.invoke(IPC.claimDocId, path, docId),
+  versionList: (path, docId) => ipcRenderer.invoke(IPC.versionList, path, docId),
+  versionRead: (docId, id) => ipcRenderer.invoke(IPC.versionRead, docId, id),
+  versionName: (path, label, note) => ipcRenderer.invoke(IPC.versionName, path, label, note),
+  versionDelete: (docId, id) => ipcRenderer.invoke(IPC.versionDelete, docId, id),
   logError: (message: string) => ipcRenderer.send(IPC.logError, message)
 }
 

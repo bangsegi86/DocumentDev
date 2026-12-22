@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { createWindow } from './window'
 import { registerFileHandlers } from './ipc/fileHandlers'
 import { registerRecoveryHandlers } from './ipc/recoveryHandlers'
+import { registerProjectHandlers } from './ipc/projectHandlers'
 import { buildMenu, setMenuLang } from './menu'
 import { documentArgs, onRecentChange } from './docFiles'
 import { openInApp, registerOpenQueue } from './openQueue'
@@ -33,6 +34,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(() => {
     registerFileHandlers()
+    registerProjectHandlers()
     registerRecoveryHandlers()
     registerOpenQueue()
     void buildMenu()
