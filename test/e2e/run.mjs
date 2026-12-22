@@ -2,6 +2,7 @@
 import { spawn } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import 'electron' // downloads the binary on first use; do it once, before the parallel runs
 
 const here = dirname(fileURLToPath(import.meta.url))
 const codes = await Promise.all(
