@@ -2,7 +2,7 @@ import esbuild from 'esbuild'
 import { readFile, mkdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 
 const require = createRequire(import.meta.url)
 
@@ -14,7 +14,7 @@ const cssTextPlugin = {
     build.onResolve({ filter: /(\.css(\?raw)?|\.js\?raw)$/ }, (args) => {
       const clean = args.path.replace(/\?raw$/, '')
       const path = clean.startsWith('.')
-        ? new URL(clean, pathToFileURL(args.importer)).pathname
+        ? resolve(dirname(args.importer), clean)
         : require.resolve(clean)
       return { path, namespace: 'css-text' }
     })
@@ -40,4 +40,4 @@ await esbuild.build({
   plugins: [cssTextPlugin]
 })
 
-await import(pathToFileURL('test-output/smoke.cjs').href)
+await import(pathToFileURL(resolve('test-output/smoke.cjs')).href)
