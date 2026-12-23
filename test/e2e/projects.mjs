@@ -1,6 +1,7 @@
 // Projects (a folder of documents) and document versions.
 import { existsSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { gunzipSync } from 'node:zlib'
 import { PNG_1PX, answer, check, close, dialogText, docHtml, finish, launch as start, paste, queueOpen, queueSave, suite, text, until, work } from './harness.mjs'
 
 // These documents are tiny: a step that takes longer than this is stuck.
@@ -98,10 +99,21 @@ await Promise.all([
     // Named versions stay when only names are shown; deleting is for good.
     await win.click('.version-actions input')
     check('남긴 버전만 보기', (await versions(win)).join() === 'v1.0')
-    const contents = count(dir, '.gz')
+    // Look for what was deleted itself, wherever it may still be: here in v1.0
+    // and in a copy made by restoring and saving it.
+    const holding = () => all(join(dir, '.docdev')).filter((f) => f.endsWith('.gz') && gunzipSync(readFileSync(join(dir, '.docdev', f))).toString().includes('"text":"하나 "')).length
+    const total = () => readdirSync(join(dir, '.docdev', 'history', idOf(file), 'versions')).length
+    const earlier = total()
+    await win.click('.version-icon[aria-label="v1.0 되돌리기"]')
+    await confirm(win, '되돌리기')
+    await until(async () => !(await text(win)).includes('둘'))
+    await save(win)
+    check('되돌려 저장한 버전은 원본과 같은 내용으로 봄', (await until(() => total() === earlier + 1)) && holding() === 1, `${holding()}개`)
     await win.click('.version-icon[aria-label="v1.0 완전히 삭제"]')
     await confirm(win, '완전히 삭제')
-    check('완전히 삭제: 내용 파일도 사라짐', await until(() => count(dir, '.gz') === contents - 1), `${contents} → ${count(dir, '.gz')}`)
+    check('완전히 삭제: 똑같은 사본까지 어디에도 남지 않음', await until(() => holding() === 0 && total() === earlier - 1), `${holding()}개, 버전 ${earlier} → ${total()}`)
+    await type(win, '저장 안 한 것 ')
+    await save(win)
     const left = await versions(win)
     await close(app)
 

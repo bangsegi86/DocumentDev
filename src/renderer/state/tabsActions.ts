@@ -455,7 +455,8 @@ export function replaceContent(editor: Editor, file: DocFile): boolean {
   if (!doc) return false
   const ds = useDocumentStore.getState()
   ds.setTitle(file.title ?? '')
-  ds.setTheme({ ...defaultTheme, ...file.theme, titleText: file.title ?? '' })
+  // Exactly as stored: saving the result must count as the same content.
+  ds.setTheme({ ...defaultTheme, ...file.theme })
   // Its own undo step, not joined to typing just before it.
   editor.view.dispatch(closeHistory(editor.state.tr).replaceWith(0, editor.state.doc.content.size, doc.content))
   return true
