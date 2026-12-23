@@ -1,3 +1,4 @@
+import { diffChecks } from './diff-checks'
 import { exportHtml } from '../src/renderer/export/exportHtml'
 import { exportDocx } from '../src/renderer/export/exportDocx'
 import JSZip from 'jszip'
@@ -364,6 +365,8 @@ async function wordTests(): Promise<void> {
   }
   writeFileSync('test-output/sample-rich.docx', await exportDocx(rich))
 }
+
+diffChecks(assert)
 
 wordTests()
   .then(() => console.log('\nALL SMOKE TESTS PASSED'))

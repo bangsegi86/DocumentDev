@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Editor } from '@tiptap/react'
+import type { JSONContent } from '@tiptap/core'
 import type { DocFile, VersionInfo } from '@shared/types'
 import { useDocumentStore } from '../state/documentStore'
 import { useTabsStore } from '../state/tabsStore'
@@ -10,6 +11,7 @@ import { exportHtml } from '../export/exportHtml'
 import { useI18n } from '../i18n/I18nContext'
 import { defaultTheme } from '../theme/defaultTheme'
 import { Icon } from '../ui/icons'
+import { CompareView } from './CompareView'
 
 /** Version history of the active document. */
 export function VersionPanel({ editor, onClose }: { editor: Editor; onClose: () => void }): JSX.Element {
@@ -20,8 +22,14 @@ export function VersionPanel({ editor, onClose }: { editor: Editor; onClose: () 
   const activeId = useTabsStore((s) => s.activeId)
   const [namedOnly, setNamedOnly] = useState(false)
   const [viewing, setViewing] = useState<{ version: VersionInfo; file: DocFile } | null>(null)
+  const [comparing, setComparing] = useState<{ from: string; title: string; doc: JSONContent } | null>(null)
+  const compare = (v: VersionInfo): void => {
+    setViewing(null)
+    setComparing({ from: v.id, title: useDocumentStore.getState().title, doc: editor.getJSON() })
+  }
   useEffect(() => {
     setViewing(null)
+    setComparing(null)
     void refreshVersions()
   }, [activeId, filePath, project?.root])
 
@@ -83,6 +91,9 @@ export function VersionPanel({ editor, onClose }: { editor: Editor; onClose: () 
                       <small>{v.named ? time(v.time) : t('versionAuto')}</small>
                       {v.note && <span>{v.note}</span>}
                     </button>
+                    <button type="button" className="version-icon" onClick={() => compare(v)} title={t('compareWithCurrent')} aria-label={`${nameOf(v)} ${t('compareWithCurrent')}`}>
+                      <Icon name="compare" size={16} />
+                    </button>
                     <button type="button" className="version-icon" onClick={() => void restore(v)} title={t('versionRestore')} aria-label={`${nameOf(v)} ${t('versionRestore')}`}>
                       <Icon name="history" size={16} />
                     </button>
@@ -97,14 +108,23 @@ export function VersionPanel({ editor, onClose }: { editor: Editor; onClose: () 
         </>
       )}
       {viewing && (
-        <VersionView file={viewing.file} name={nameOf(viewing.version)} onClose={() => setViewing(null)} onRestore={() => void restore(viewing.version)} />
+        <VersionView file={viewing.file} name={nameOf(viewing.version)} onClose={() => setViewing(null)} onRestore={() => void restore(viewing.version)} onCompare={() => compare(viewing.version)} />
+      )}
+      {comparing && (
+        <CompareView versions={versions} initialFrom={comparing.from} current={comparing} nameOf={nameOf} onClose={() => setComparing(null)} />
       )}
     </aside>
   )
 }
 
 /** Read-only look at a version, rendered exactly as it would be exported. */
-function VersionView({ file, name, onClose, onRestore }: { file: DocFile; name: string; onClose: () => void; onRestore: () => void }): JSX.Element {
+function VersionView({ file, name, onClose, onRestore, onCompare }: {
+  file: DocFile
+  name: string
+  onClose: () => void
+  onRestore: () => void
+  onCompare: () => void
+}): JSX.Element {
   const { t, lang } = useI18n()
   const html = useMemo(
     () =>
@@ -127,6 +147,9 @@ function VersionView({ file, name, onClose, onRestore }: { file: DocFile; name: 
       <header>
         <b>{name}</b>
         <span>{t('versionViewing')}</span>
+        <button type="button" className="modal-btn" onClick={onCompare}>
+          {t('compareWithCurrent')}
+        </button>
         <button type="button" className="modal-btn" onClick={onRestore}>
           {t('versionRestore')}
         </button>

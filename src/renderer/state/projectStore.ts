@@ -5,6 +5,9 @@ import { useDocumentStore } from './documentStore'
 import { useTabsStore } from './tabsStore'
 import { openTab, replaceContent, saveTab } from './tabsActions'
 import { alertFailure, dict } from './fileActions'
+import { diffDocs } from '../diff/diffDocs'
+import { summarize } from '../diff/summarize'
+import { addRevision, revisionTable, withoutRevisionTable } from '../editor/revisionTable'
 import { askChoice, askFields, showAlert } from '../ui/dialogs'
 
 interface ProjectStore {
@@ -74,22 +77,38 @@ export function nextLabel(last: string | null | undefined): string {
   return m ? `${m[1]}${m[2]}.${Number(m[3]) + 1}` : 'v1.0'
 }
 
+/** What changed since the last named version, in one line. */
+async function changesSince(editor: Editor, v: VersionInfo | undefined): Promise<string> {
+  const doc = activeDoc()
+  const file = v && doc?.docId ? await window.api.versionRead(doc.docId, v.id) : null
+  if (!file) return ''
+  const sections = diffDocs(withoutRevisionTable(file.tiptapDoc), withoutRevisionTable(editor.getJSON()))
+  return summarize(sections, useDocumentStore.getState().lang)
+}
+
 /** Save the document and name that state as a version. */
 export async function makeVersion(editor: Editor): Promise<void> {
   const d = dict()
   const { versions } = useProjectStore.getState()
   const used = new Set(versions.map((v) => v.label))
   const id = useTabsStore.getState().activeId
+  const last = versions.find((v) => v.named)
+  const suggested = nextLabel(last?.label)
+  const changes = await changesSince(editor, last)
+  if (useTabsStore.getState().activeId !== id) return
+  const revisions = revisionTable(editor.state.doc, suggested)
   const answer = await askFields({
     title: d.versionMake,
     label: d.versionLabel,
-    initial: nextLabel(versions.find((v) => v.named)?.label),
-    second: { label: d.versionNote, placeholder: d.versionNoteHint },
+    initial: suggested,
+    second: { label: d.versionNote, placeholder: d.versionNoteHint, initial: changes },
+    check: revisions ? { label: d.versionAddRevision, initial: !revisions.listed } : undefined,
     ok: d.versionMakeOk,
     cancel: d.cancel,
     validate: (v) => (!v.trim() ? d.versionLabelEmpty : used.has(v.trim()) ? d.versionLabelUsed : null)
   })
   if (!answer || useTabsStore.getState().activeId !== id) return
+  if (answer.checked) addRevision(editor, answer.value.trim(), answer.second.trim())
   // The version is what's in the file, so write any changes first. Files from
   // before versions existed also need saving once, to get their id.
   const needsSave = useDocumentStore.getState().dirty || !activeDoc()?.docId

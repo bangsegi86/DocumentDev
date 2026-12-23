@@ -22,6 +22,7 @@ interface Result {
   button: string | null
   value: string
   second: string
+  checked: boolean
 }
 
 interface Request {
@@ -38,7 +39,9 @@ interface Request {
     /** Error text for an unusable value, or null when it is fine. */
     validate?: (value: string) => string | null
     /** An optional second, multi-line field. */
-    second?: { label: string; placeholder?: string }
+    second?: { label: string; placeholder?: string; initial?: string }
+    /** An optional checkbox under the fields. */
+    check?: { label: string; initial: boolean }
   }
   resolve: (r: Result) => void
 }
@@ -75,7 +78,8 @@ interface AskOptions {
   ok: string
   cancel: string
   validate?: (value: string) => string | null
-  second?: { label: string; placeholder?: string }
+  second?: { label: string; placeholder?: string; initial?: string }
+  check?: { label: string; initial: boolean }
 }
 
 /** Ask for a line of text; resolves to null when cancelled. */
@@ -84,16 +88,16 @@ export async function askText(o: AskOptions): Promise<string | null> {
 }
 
 /** The same with an optional longer second field. */
-export async function askFields(o: AskOptions): Promise<{ value: string; second: string } | null> {
+export async function askFields(o: AskOptions): Promise<Omit<Result, 'button'> | null> {
   const r = await push({
     title: o.title,
     buttons: [
       { value: 'ok', label: o.ok, kind: 'primary' },
       { value: 'cancel', label: o.cancel }
     ],
-    input: { label: o.label, hint: o.hint, initial: o.initial ?? '', placeholder: o.placeholder, validate: o.validate, second: o.second }
+    input: { label: o.label, hint: o.hint, initial: o.initial ?? '', placeholder: o.placeholder, validate: o.validate, second: o.second, check: o.check }
   })
-  return r.button === 'ok' ? { value: r.value, second: r.second } : null
+  return r.button === 'ok' ? { value: r.value, second: r.second, checked: r.checked } : null
 }
 
 /** Renders the current dialog. Mounted once, at the app root. */
@@ -105,7 +109,8 @@ export function DialogHost(): JSX.Element | null {
 function DialogView({ req }: { req: Request }): JSX.Element {
   const { t } = useI18n()
   const [value, setValue] = useState(req.input?.initial ?? '')
-  const [second, setSecond] = useState('')
+  const [second, setSecond] = useState(req.input?.second?.initial ?? '')
+  const [checked, setChecked] = useState(req.input?.check?.initial ?? false)
   const [error, setError] = useState<string | null>(null)
   const boxRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -128,7 +133,7 @@ function DialogView({ req }: { req: Request }): JSX.Element {
       }
     }
     useDialogs.setState((s) => ({ queue: s.queue.filter((r) => r.id !== req.id) }))
-    req.resolve({ button, value, second })
+    req.resolve({ button, value, second, checked })
   }
 
   const onKeyDown = (e: React.KeyboardEvent): void => {
@@ -188,6 +193,12 @@ function DialogView({ req }: { req: Request }): JSX.Element {
           <label className="modal-field">
             <span>{req.input.second.label}</span>
             <textarea rows={3} value={second} placeholder={req.input.second.placeholder} onChange={(e) => setSecond(e.target.value)} />
+          </label>
+        )}
+        {req.input?.check && (
+          <label className="modal-check">
+            <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
+            {req.input.check.label}
           </label>
         )}
         <div className="modal-actions">
